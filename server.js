@@ -20,7 +20,15 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 10000;
 
-app.use(express.static(__dirname));
+// Serve the site's static files, but never the server's own source/config files.
+// NOTE: this stays before helmet on purpose — Helmet's CSP would block the pages' inline onclick handlers.
+const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|firebase\.json|firestore\.(rules|indexes\.json)|twa-config\.json|firebase-service-account\.json)$|^\/(functions|node_modules|\.github|\.git)(\/|$)|\.md$/i;
+app.use((req, res, next) => {
+  let p;
+  try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(400).end(); }
+  return BLOCKED_PATH.test(p) ? res.status(404).end() : next();
+});
+app.use(express.static(__dirname, { dotfiles: 'deny' }));
 
 // ── Firebase Admin ──
 let firebaseReady = false;
@@ -103,6 +111,7 @@ const ALLOWED_ORIGINS = [
 
 app.use(cors({ origin: ALLOWED_ORIGINS, credentials: true }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false })); // Paynow posts its callback form-encoded
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 200, standardHeaders: true, legacyHeaders: false }));
 
 // ── Auth Middleware ──
@@ -176,43 +185,80 @@ async function getWalletBalance(userId) {
   return { available: wallet.available_balance || 0, pending: wallet.pending_balance || 0 };
 }
 
+// ── Helper: validate a money amount (rejects strings like "5abc", NaN, negatives) ──
+function parseAmount(v) {
+  const n = typeof v === 'string' ? Number(v.trim()) : v;
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
 // ── Socket.io ──
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: ALLOWED_ORIGINS, methods: ["GET", "POST"] } });
-const onlineUsers = new Map();
+const onlineUsers = new Map(); // uid -> Set(socketId)  (a user can have several tabs/devices)
+
+// Every socket must present a valid Firebase ID token; identity comes from the token, never from the client.
+io.use(async (socket, next) => {
+  try {
+    if (!firebaseReady) return next(new Error('Auth service down'));
+    const token = socket.handshake.auth && socket.handshake.auth.token;
+    if (!token) return next(new Error('Missing token'));
+    socket.userId = (await admin.auth().verifyIdToken(token)).uid;
+    next();
+  } catch (e) { next(new Error('Invalid token')); }
+});
 
 io.on('connection', (socket) => {
-  socket.on('join', ({ userId }) => {
-    socket.userId = userId;
-    onlineUsers.set(userId, socket.id);
-    socket.emit('initial_online', Array.from(onlineUsers.keys()));
-    socket.broadcast.emit('user_online', userId);
-  });
-  socket.on('join_chat',  ({ chatId }) => socket.join(chatId));
-  socket.on('leave_chat', ({ chatId }) => socket.leave(chatId));
+  const uid = socket.userId;
+  socket.join(uid); // personal room: receive_message / typing reach every tab of that user
+
+  let sockets = onlineUsers.get(uid);
+  if (!sockets) { sockets = new Set(); onlineUsers.set(uid, sockets); }
+  sockets.add(socket.id);
+  socket.emit('initial_online', Array.from(onlineUsers.keys()));
+  if (sockets.size === 1) socket.broadcast.emit('user_online', uid);
+
+  // Kept as no-ops for older clients. Rooms are server-controlled now, so nobody can join another user's room.
+  socket.on('join', () => {});
+  socket.on('join_chat', () => {});
+  socket.on('leave_chat', () => {});
+
   socket.on('send_message', async (data) => {
-    const recipientSocketId = onlineUsers.get(data.recipientId);
-    if (recipientSocketId) io.to(recipientSocketId).emit('receive_message', data);
-    if (pushReady && db && data.recipientId && !onlineUsers.has(data.recipientId)) {
+    if (!data || typeof data.recipientId !== 'string' || !data.recipientId) return;
+    const msg = {
+      firestoreId: data.firestoreId, senderId: uid,           // senderId is forced from the verified token
+      senderName: data.senderName, recipientId: data.recipientId, recipientName: data.recipientName,
+      chatId: data.chatId, createdAt: data.createdAt,
+      text: typeof data.text === 'string' ? data.text.slice(0, 4000) : undefined,
+      mediaType: data.mediaType, mediaUrl: data.mediaUrl, mediaName: data.mediaName
+    };
+    io.to(msg.recipientId).emit('receive_message', msg);
+    if (pushReady && db && !onlineUsers.has(msg.recipientId)) {
       try {
-        const userSnap = await db.collection('users').doc(data.recipientId).get();
+        const userSnap = await db.collection('users').doc(msg.recipientId).get();
         if (userSnap.exists && userSnap.data().pushSubscription) {
-          const preview = data.text ? data.text.slice(0, 100) : data.mediaType ? '📎 ' + data.mediaType : 'New message';
-          await _sendPush(data.recipientId, userSnap.data().pushSubscription, {
-            title: `💬 ${data.senderName || 'New message'}`, body: preview, url: '/messages.html', tag: 'fcz-message'
+          const preview = msg.text ? msg.text.slice(0, 100) : msg.mediaType ? '📎 ' + msg.mediaType : 'New message';
+          await _sendPush(msg.recipientId, userSnap.data().pushSubscription, {
+            title: `💬 ${msg.senderName || 'New message'}`, body: preview, url: '/messages.html', tag: 'fcz-message'
           });
         }
       } catch (e) { console.error('Socket push error:', e.message); }
     }
   });
-  socket.on('typing',      ({ chatId, userId, userName }) => socket.to(chatId).emit('typing', { userId, userName: userName || 'User' }));
-  socket.on('stop_typing', ({ chatId, userId }) => socket.to(chatId).emit('stop_typing', { userId }));
-  socket.on('disconnect', async () => {
-    const userId = socket.userId;
-    if (userId) {
-      onlineUsers.delete(userId);
-      socket.broadcast.emit('user_offline', { userId, lastSeen: Date.now() });
-      if (db) db.collection('users').doc(userId).update({ lastSeen: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+
+  // chatId is the other person's uid, which is also their personal room
+  socket.on('typing', ({ chatId, userName } = {}) => {
+    if (typeof chatId === 'string' && chatId) socket.to(chatId).emit('typing', { userId: uid, userName: userName || 'User' });
+  });
+  socket.on('stop_typing', ({ chatId } = {}) => {
+    if (typeof chatId === 'string' && chatId) socket.to(chatId).emit('stop_typing', { userId: uid });
+  });
+
+  socket.on('disconnect', () => {
+    const set = onlineUsers.get(uid);
+    if (set) { set.delete(socket.id); if (set.size === 0) onlineUsers.delete(uid); }
+    if (!onlineUsers.has(uid)) {
+      socket.broadcast.emit('user_offline', { userId: uid, lastSeen: Date.now() });
+      if (db) db.collection('users').doc(uid).update({ lastSeen: admin.firestore.FieldValue.serverTimestamp() }).catch(() => {});
     }
   });
 });
@@ -250,40 +296,45 @@ app.get('/api/wallet/balance', verifyToken, async (req, res) => {
   }
 });
 
-// POST deposit
-app.post('/api/wallet/deposit', verifyToken, async (req, res) => {
-  const { amount, paymentMethod, transactionId } = req.body;
-  if (!amount || amount <= 0) return res.status(400).json({ error: 'Invalid amount' });
+// POST deposit — ADMIN ONLY (manual credit). Customer top-ups must come from a verified
+// payment callback, never from a client-supplied amount.
+app.post('/api/wallet/deposit', verifyToken, requireAdmin, async (req, res) => {
+  const { userId, paymentMethod, transactionId } = req.body;
+  const amount = parseAmount(req.body.amount);
+  if (!userId || typeof userId !== 'string') return res.status(400).json({ error: 'userId required' });
+  if (!amount) return res.status(400).json({ error: 'Invalid amount' });
   if (amount < 1) return res.status(400).json({ error: 'Minimum deposit is $1 USD' });
   try {
-    const userRef = db.collection('users').doc(req.user.uid);
+    const userRef = db.collection('users').doc(userId);
     await db.runTransaction(async (tx) => {
       const doc = await tx.get(userRef);
-      const current = doc.data()?.wallet?.available_balance || 0;
+      if (!doc.exists) throw new Error('User not found');
       tx.update(userRef, {
-        'wallet.available_balance': current + amount,
+        'wallet.available_balance': admin.firestore.FieldValue.increment(amount),
         'wallet.last_deposit': admin.firestore.FieldValue.serverTimestamp(),
         'wallet.last_deposit_amount': amount
       });
       tx.set(db.collection('wallet_transactions').doc(), {
-        userId: req.user.uid, type: 'deposit', amount, currency: 'USD',
+        userId, type: 'deposit', amount, currency: 'USD',
         paymentMethod: paymentMethod || 'manual',
         transactionId: transactionId || `DEP-${Date.now()}`,
+        creditedBy: req.user.uid,
         status: 'completed', createdAt: admin.firestore.FieldValue.serverTimestamp()
       });
     });
-    await createNotification(req.user.uid, 'wallet_credit', 'Wallet Funded',
-      `$${Number(amount).toFixed(2)} USD has been added to your wallet.`, 'wallet');
-    res.json({ success: true, message: `$${Number(amount).toFixed(2)} USD added to your wallet` });
+    await createNotification(userId, 'wallet_credit', 'Wallet Funded',
+      `$${amount.toFixed(2)} USD has been added to your wallet.`, 'wallet');
+    res.json({ success: true, message: `$${amount.toFixed(2)} USD added to wallet` });
   } catch (error) {
     console.error('Deposit error:', error);
-    res.status(500).json({ error: 'Deposit failed. Please try again.' });
+    res.status(400).json({ error: error.message || 'Deposit failed' });
   }
 });
 
 // POST withdraw
 app.post('/api/wallet/withdraw', verifyToken, async (req, res) => {
-  const { amount, method, accountDetails } = req.body;
+  const { method, accountDetails } = req.body;
+  const amount = parseAmount(req.body.amount);
   const validMethods = ['ecocash', 'onemoney', 'innbucks', 'zimswitch', 'bank_transfer'];
   if (!validMethods.includes(method)) return res.status(400).json({ error: 'Invalid withdrawal method' });
   if (!amount || amount <= 0)  return res.status(400).json({ error: 'Invalid amount' });
@@ -342,9 +393,9 @@ app.get('/api/wallet/transactions', verifyToken, async (req, res) => {
 
 // POST create order
 app.post('/api/orders/create', verifyToken, async (req, res) => {
-  const { items, totalAmount, sellerId, deliveryFee, paymentMethod } = req.body;
-  if (!items || !totalAmount || !sellerId) return res.status(400).json({ error: 'Missing required fields' });
-  if (totalAmount <= 0) return res.status(400).json({ error: 'Invalid order amount' });
+  const { items, sellerId, deliveryFee, paymentMethod } = req.body;
+  const totalAmount = parseAmount(req.body.totalAmount);
+  if (!Array.isArray(items) || !items.length || !totalAmount || typeof sellerId !== 'string' || !sellerId) return res.status(400).json({ error: 'Missing required fields' });
   if (sellerId === req.user.uid) return res.status(400).json({ error: 'You cannot buy from yourself' });
   try {
     const buyerId = req.user.uid;
@@ -447,6 +498,9 @@ app.post('/api/orders/confirm-delivery', verifyToken, async (req, res) => {
     if (order.escrowReleased) return res.status(400).json({ error: 'Escrow has already been released for this order' });
 
     await db.runTransaction(async (tx) => {
+      // Re-read inside the transaction so two overlapping requests can't both release
+      const fresh = (await tx.get(orderRef)).data();
+      if (!fresh || fresh.status !== 'dispatched' || fresh.escrowReleased || fresh.disputed) throw new Error('Order is no longer eligible for release');
       const sellerRef = db.collection('users').doc(order.sellerId);
       // Move funds from pending → available
       tx.update(sellerRef, {
@@ -478,6 +532,8 @@ app.post('/api/orders/confirm-delivery', verifyToken, async (req, res) => {
 // POST raise dispute — freezes escrow
 app.post('/api/orders/dispute', verifyToken, async (req, res) => {
   const { orderId, reason } = req.body;
+  if (!orderId) return res.status(400).json({ error: 'orderId required' });
+  if (typeof reason !== 'string') return res.status(400).json({ error: 'Reason required' });
   if (!reason || reason.trim().length < 10)
     return res.status(400).json({ error: 'Please provide a detailed reason (minimum 10 characters)' });
   try {
@@ -488,12 +544,16 @@ app.post('/api/orders/dispute', verifyToken, async (req, res) => {
     if (order.buyerId !== req.user.uid) return res.status(403).json({ error: 'Only the buyer can raise a dispute' });
     if (order.disputed) return res.status(400).json({ error: 'A dispute has already been raised for this order' });
     if (order.escrowReleased) return res.status(400).json({ error: 'Cannot dispute — escrow already released' });
-    await orderRef.update({
-      disputed: true, disputeReason: reason.trim(),
-      disputedAt:  admin.firestore.FieldValue.serverTimestamp(),
-      status:      'disputed',
-      escrowStatus:'frozen',
-      updatedAt:   admin.firestore.FieldValue.serverTimestamp()
+    await db.runTransaction(async (tx) => {
+      const fresh = (await tx.get(orderRef)).data();
+      if (fresh.escrowReleased || fresh.disputed) throw new Error('Order can no longer be disputed');
+      tx.update(orderRef, {
+        disputed: true, disputeReason: reason.trim(),
+        disputedAt:  admin.firestore.FieldValue.serverTimestamp(),
+        status:      'disputed',
+        escrowStatus:'frozen',
+        updatedAt:   admin.firestore.FieldValue.serverTimestamp()
+      });
     });
     // Notify all admins
     const adminSnap = await db.collection('users').where('role', '==', 'administrator').get();
@@ -524,6 +584,8 @@ app.post('/api/orders/resolve-dispute', verifyToken, requireAdmin, async (req, r
     if (order.escrowReleased) return res.status(400).json({ error: 'Escrow already released' });
 
     await db.runTransaction(async (tx) => {
+      const fresh = (await tx.get(orderRef)).data();
+      if (!fresh || !fresh.disputed || fresh.escrowReleased) throw new Error('Dispute already resolved');
       if (releaseTo === 'seller') {
         // Funds go to seller
         const sellerRef = db.collection('users').doc(order.sellerId);
@@ -623,6 +685,8 @@ async function runHourlyEscrowRelease() {
       if (!dispatched || Date.now() - dispatched < FORTY_EIGHT_HOURS) continue;
       try {
         await db.runTransaction(async (tx) => {
+          const fresh = (await tx.get(doc.ref)).data();
+          if (!fresh || fresh.status !== 'dispatched' || fresh.escrowReleased || fresh.disputed) throw new Error('already handled');
           const sellerRef = db.collection('users').doc(order.sellerId);
           tx.update(sellerRef, {
             'wallet.pending_balance':   admin.firestore.FieldValue.increment(-order.totalAmount),
@@ -654,6 +718,13 @@ async function runHourlyEscrowRelease() {
   }
 }
 cron.schedule('0 * * * *', runHourlyEscrowRelease);
+// Render's free tier sleeps, which stops the in-process schedule above. A GitHub Action calls this hourly instead.
+app.post('/api/cron/escrow', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers['x-cron-secret'] !== secret) return res.status(401).json({ error: 'Invalid cron secret' });
+  await runHourlyEscrowRelease();
+  res.json({ success: true });
+});
 
 // ============================================================================
 // NOTIFICATIONS
@@ -761,14 +832,18 @@ app.get('/api/census/animal', verifyToken, async (req, res) => {
     if (!farmerIds.length) return res.json({ total: 0, byType: {}, byFarmer: [], district });
     const chunks = [];
     for (let i = 0; i < farmerIds.length; i += 10) chunks.push(farmerIds.slice(i, i + 10));
-    const chunkSnaps = await Promise.all(chunks.map(c => db.collection('farm_animals').where('ownerId', 'in', c).get()));
+    const chunkSnaps = await Promise.all(chunks.flatMap(c => [
+      db.collection('farm_animals').where('ownerId', 'in', c).get(),
+      db.collection('livestock').where('ownerId', 'in', c).get()
+    ]));
     const allDocs = chunkSnaps.flatMap(s => s.docs);
     const byType = { cattle: 0, goats: 0, sheep: 0, poultry: 0, pigs: 0, other: 0 };
     const byFarmer = {};
     allDocs.forEach(d => {
-      const type = d.data().type || 'other';
-      byType[type] !== undefined ? byType[type]++ : byType.other++;
-      byFarmer[d.data().ownerId] = (byFarmer[d.data().ownerId] || 0) + 1;
+      const type = String(d.data().type || 'other').toLowerCase();
+      const n = Number(d.data().count) || 1; // livestock-tracking stores a head-count per record
+      byType[type] !== undefined ? byType[type] += n : byType.other += n;
+      byFarmer[d.data().ownerId] = (byFarmer[d.data().ownerId] || 0) + n;
     });
     const farmerNames = {};
     for (const fid of Object.keys(byFarmer)) {
@@ -776,7 +851,7 @@ app.get('/api/census/animal', verifyToken, async (req, res) => {
       if (fd.exists) farmerNames[fid] = fd.data().name || 'Unknown';
     }
     res.json({
-      total: allDocs.length, byType, district,
+      total: allDocs.reduce((sum, d) => sum + (Number(d.data().count) || 1), 0), byType, district,
       farmersWithAnimals: Object.keys(byFarmer).length,
       byFarmer: Object.entries(byFarmer)
         .map(([id, count]) => ({ farmerId: id, farmerName: farmerNames[id] || 'Unknown', animalCount: count }))
@@ -931,8 +1006,9 @@ app.post('/api/notify/message', verifyToken, async (req, res) => {
 // ============================================================================
 
 app.post('/api/payment/initiate', verifyToken, async (req, res) => {
-  const { phone, method, amount, items } = req.body;
-  if (!amount || amount <= 0) return res.status(400).json({ error: 'Invalid amount' });
+  const { phone, method, items } = req.body;
+  const amount = parseAmount(req.body.amount);
+  if (!amount) return res.status(400).json({ error: 'Invalid amount' });
   if (method === 'cash') return res.json({ success: true, reference: 'CASH-' + Date.now(), message: 'Cash order placed' });
   const PAYNOW_ID  = process.env.PAYNOW_ID;
   const PAYNOW_KEY = process.env.PAYNOW_KEY;
@@ -957,7 +1033,8 @@ app.post('/api/payment/initiate', verifyToken, async (req, res) => {
       fields.hash = paynowHash([fields.id, fields.reference, fields.amount, fields.additionalinfo, fields.returnurl, fields.resulturl, fields.status, fields.authemail], PAYNOW_KEY);
       paynowUrl = 'https://www.paynow.co.zw/interface/initiatetransaction';
     } else {
-      const normPhone = ('263' + phone.replace(/^\+?2630?|^0/, '').replace(/\D/g, '')).slice(0, 12);
+      if (!phone) return res.status(400).json({ error: 'Phone number required for mobile money' });
+      const normPhone = ('263' + String(phone).replace(/^\+?2630?|^0/, '').replace(/\D/g, '')).slice(0, 12);
       fields = { id: String(PAYNOW_ID), reference, amount: amount_str, additionalinfo: itemDesc, returnurl, resulturl, status: 'Message', method, phone: normPhone, authemail };
       fields.hash = paynowHash([fields.id, fields.reference, fields.amount, fields.additionalinfo, fields.returnurl, fields.resulturl, fields.status, fields.method, fields.phone, fields.authemail], PAYNOW_KEY);
       paynowUrl = 'https://www.paynow.co.zw/interface/remotetransaction';
@@ -980,14 +1057,34 @@ app.post('/api/payment/initiate', verifyToken, async (req, res) => {
 });
 
 app.post('/api/payment/callback', async (req, res) => {
-  const { reference, status, paynowreference } = req.body;
-  if (db && reference) {
+  const PAYNOW_KEY = process.env.PAYNOW_KEY;
+  const body = req.body || {};
+  if (!PAYNOW_KEY) return res.status(503).send('Not configured');
+  // Paynow signs the callback: SHA512(all field values in received order, excluding hash, + integration key)
+  const values   = Object.entries(body).filter(([k]) => k.toLowerCase() !== 'hash').map(([, v]) => v);
+  const expected = crypto.createHash('sha512').update(values.join('') + PAYNOW_KEY, 'utf8').digest('hex').toUpperCase();
+  const given    = String(body.hash || '').toUpperCase();
+  const valid    = given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  if (!valid) return res.status(400).send('Invalid hash');
+
+  const reference = body.reference;
+  const pnStatus  = String(body.status || '').toLowerCase();
+  const paid   = ['paid', 'awaiting delivery', 'delivered'].includes(pnStatus);
+  const failed = ['cancelled', 'failed', 'disputed', 'refunded'].includes(pnStatus);
+  if (db && reference && (paid || failed)) {
     try {
+      // Always keep a server-side record, in case the callback arrives before the client has saved the order
+      await db.collection('payment_results').doc(String(reference)).set({
+        reference, status: paid ? 'paid' : 'payment_failed', paynowStatus: body.status,
+        paynowReference: body.paynowreference || null, amount: body.amount || null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
       const snap = await db.collection('orders').where('reference', '==', reference).limit(1).get();
-      if (!snap.empty) {
+      if (!snap.empty && snap.docs[0].data().status !== 'paid') {
         await snap.docs[0].ref.update({
-          status: (status || '').toLowerCase() === 'paid' ? 'paid' : 'payment_failed',
-          paynowReference: paynowreference || null
+          status: paid ? 'paid' : 'payment_failed',
+          paynowReference: body.paynowreference || null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
         });
       }
     } catch (e) { console.error('Callback error:', e.message); }
@@ -1003,11 +1100,14 @@ let _lastPriceCronDate = '';
 let _lastCronRunAt     = null;
 let _lastCronStatus    = 'never_run';
 
-async function runDailyPriceCron() {
+async function runDailyPriceCron(force = false) {
   if (!db) return;
   const nowZW    = new Date(Date.now() + 2 * 3600000);
   const todayStr = nowZW.toISOString().split('T')[0];
-  if (_lastPriceCronDate === todayStr) return;
+  // The "already ran today" state lives in Firestore so server restarts / Render wake-ups don't re-run it
+  const stateRef  = db.collection('system').doc('priceCron');
+  const cronState = (await stateRef.get().catch(() => null))?.data() || {};
+  if (cronState.lastDate === todayStr && !force) return;
   _lastPriceCronDate = todayStr;
   _lastCronStatus    = 'running';
   console.log(`[Cron] Market price refresh for ${todayStr}`);
@@ -1049,10 +1149,11 @@ async function runDailyPriceCron() {
       batch.set(ref, { commodity: item.commodity, unit: item.unit, district: item.district, price, trend, prevPrice: prev, autoGenerated: true, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
     }
     await batch.commit();
+    await stateRef.set({ lastDate: todayStr, lastRunAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     _lastCronRunAt  = new Date().toISOString();
     _lastCronStatus = 'success';
     console.log(`[Cron] ${commodities.length} price docs written`);
-    if (pushReady) {
+    if (pushReady && cronState.lastPushDate !== todayStr) { // at most one price push per day
       const usersSnap = await db.collection('users').get();
       let sent = 0;
       await Promise.allSettled(
@@ -1060,6 +1161,7 @@ async function runDailyPriceCron() {
           if (await _sendPush(d.id, d.data().pushSubscription, { title: '📊 Daily Market Prices Updated', body: `Fresh prices for ${todayStr} are now available.`, url: '/market-prices.html', tag: 'fcz-prices-daily' })) sent++;
         })
       );
+      await stateRef.set({ lastPushDate: todayStr }, { merge: true });
       console.log(`[Cron] Price push sent to ${sent} devices`);
     }
   } catch (e) {
@@ -1069,16 +1171,16 @@ async function runDailyPriceCron() {
 }
 
 setInterval(() => { if (new Date(Date.now() + 2*3600000).getUTCHours() === 6) runDailyPriceCron(); }, 30 * 60 * 1000);
-runDailyPriceCron();
+// (no run on boot: every Render wake-up used to regenerate prices and re-send the push to all users)
 
 app.post('/api/cron/prices', async (req, res, next) => {
   const secret   = process.env.CRON_SECRET;
   const provided = req.headers['x-cron-secret'];
-  if (secret && provided === secret) { _lastPriceCronDate = ''; await runDailyPriceCron(); return res.json({ success: true, status: _lastCronStatus, ranAt: _lastCronRunAt }); }
-  if (secret && provided !== secret) return res.status(401).json({ error: 'Invalid cron secret' });
-  next();
+  if (secret && provided === secret) { await runDailyPriceCron(true); return res.json({ success: true, status: _lastCronStatus, ranAt: _lastCronRunAt }); }
+  if (provided) return res.status(401).json({ error: 'Invalid cron secret' }); // header sent but wrong
+  next(); // no cron header -> fall back to a signed-in administrator
 }, verifyToken, requireAdmin, async (req, res) => {
-  _lastPriceCronDate = ''; await runDailyPriceCron();
+  await runDailyPriceCron(true);
   res.json({ success: true, status: _lastCronStatus, ranAt: _lastCronRunAt });
 });
 
@@ -1093,12 +1195,13 @@ app.get('/api/cron/status', verifyToken, requireAdmin, (req, res) => {
 async function buildUserContext(uid) {
   if (!db) return '';
   try {
-    const [profileRes, pricesRes, livestockRes, listingsRes, yieldsRes] = await Promise.allSettled([
+    const [profileRes, pricesRes, livestockRes, listingsRes, yieldsRes, farmAnimalsRes] = await Promise.allSettled([
       db.collection('users').doc(uid).get(),
       db.collection('marketPrices').orderBy('updatedAt', 'desc').limit(20).get(),
       db.collection('livestock').where('ownerId', '==', uid).limit(50).get(),
-      db.collection('listings').where('userId', '==', uid).where('status', '==', 'active').limit(10).get(),
-      db.collection('crop_yields').where('userId', '==', uid).orderBy('createdAt', 'desc').limit(5).get()
+      db.collection('listings').where('sellerId', '==', uid).where('active', '==', true).limit(10).get(),
+      db.collection('yields').where('ownerId', '==', uid).orderBy('createdAt', 'desc').limit(5).get(),
+      db.collection('farm_animals').where('ownerId', '==', uid).limit(50).get()
     ]);
     let context = '\n\n--- LIVE USER CONTEXT ---\n';
     if (profileRes.status === 'fulfilled' && profileRes.value.exists) {
@@ -1116,15 +1219,16 @@ async function buildUserContext(uid) {
         context += `  ${p.commodity} (${p.district}): ZiG ${p.price} ${p.unit} ${arrow}\n`;
       });
     }
-    if (livestockRes.status === 'fulfilled' && !livestockRes.value.empty) {
+    const animalDocs = [livestockRes, farmAnimalsRes].flatMap(r => r.status === 'fulfilled' ? r.value.docs : []);
+    if (animalDocs.length) {
       const counts = {};
-      livestockRes.value.docs.forEach(d => { const t = d.data().type || 'other'; counts[t] = (counts[t] || 0) + 1; });
+      animalDocs.forEach(d => { const t = String(d.data().type || 'other').toLowerCase(); counts[t] = (counts[t] || 0) + (Number(d.data().count) || 1); });
       context += '\nLivestock:\n';
       Object.entries(counts).forEach(([t, n]) => { context += `  ${t}: ${n}\n`; });
     }
     if (listingsRes.status === 'fulfilled' && !listingsRes.value.empty) {
       context += '\nActive Listings:\n';
-      listingsRes.value.docs.forEach(d => { const l = d.data(); context += `  ${l.title || 'Listing'}: ZiG ${l.price || '?'} (${l.category || 'general'})\n`; });
+      listingsRes.value.docs.forEach(d => { const l = d.data(); context += `  ${l.name || l.title || 'Listing'}: ZiG ${l.price || '?'} (${l.category || 'general'})\n`; });
     }
     if (yieldsRes.status === 'fulfilled' && !yieldsRes.value.empty) {
       context += '\nRecent Yields:\n';
@@ -1208,9 +1312,10 @@ app.post('/api/chat', verifyToken, chatLimiter, upload.any(), async (req, res) =
     userParts.push({ text: `${AGRI_SYSTEM_PROMPT}${liveContext}\n\nUser message: ${(message || '').trim()}` });
 
     const contents = [];
-    history.slice(-6).forEach(turn => {
-      contents.push({ role: turn.role === 'model' ? 'model' : 'user', parts: [{ text: turn.text }] });
-    });
+    const turns = (Array.isArray(history) ? history : [])
+      .filter(t => t && typeof t.text === 'string' && t.text.trim()).slice(-6);
+    while (turns.length && turns[0].role === 'model') turns.shift(); // Gemini wants the first turn to be the user's
+    turns.forEach(turn => contents.push({ role: turn.role === 'model' ? 'model' : 'user', parts: [{ text: turn.text.slice(0, 2000) }] }));
     contents.push({ role: 'user', parts: userParts });
 
     const geminiRes = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
