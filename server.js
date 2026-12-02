@@ -12,7 +12,6 @@ const fs = require('fs');
 const crypto = require('crypto');
 const http = require('http'); 
 const { Server } = require('socket.io');
-const cron = require('node-cron');
 const { createClient } = require('@supabase/supabase-js');
 const multer = require('multer');
 
@@ -22,7 +21,7 @@ const PORT = process.env.PORT || 10000;
 
 // Serve the site's static files, but never the server's own source/config files.
 // NOTE: this stays before helmet on purpose — Helmet's CSP would block the pages' inline onclick handlers.
-const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|firebase\.json|firestore\.(rules|indexes\.json)|twa-config\.json|firebase-service-account\.json)$|^\/(functions|node_modules|\.github|\.git)(\/|$)|\.md$/i;
+const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|firebase\.json|firestore\.(rules|indexes\.json)|twa-config\.json|firebase-service-account\.json)$|^\/(functions|scripts|node_modules|\.github|\.git)(\/|$)|\.md$/i;
 app.use((req, res, next) => {
   let p;
   try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(400).end(); }
@@ -144,6 +143,14 @@ const APP_ORIGIN = process.env.RENDER_EXTERNAL_URL
   ? process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')
   : 'https://farmconnectzw.co.zw';
 
+// Push subscriptions (endpoint + encryption keys) live in pushSubscriptions/{uid}.
+// Firestore rules give clients no access to that collection; only this server (Admin SDK) reads or writes it.
+async function getPushSubscription(userId) {
+  if (!db || !userId) return null;
+  const snap = await db.collection('pushSubscriptions').doc(userId).get();
+  return snap.exists ? (snap.data().subscription || null) : null;
+}
+
 async function _sendPush(userId, subscription, payload) {
   if (!pushReady) return false;
   try {
@@ -154,7 +161,7 @@ async function _sendPush(userId, subscription, payload) {
     return true;
   } catch (e) {
     if ((e.statusCode === 410 || e.statusCode === 404) && db && userId) {
-      db.collection('users').doc(userId).update({ pushSubscription: admin.firestore.FieldValue.delete() }).catch(() => {});
+      db.collection('pushSubscriptions').doc(userId).delete().catch(() => {});
     }
     return false;
   }
@@ -169,20 +176,11 @@ async function createNotification(userId, type, title, message, linkType, linkId
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       linkType, linkId
     });
-    const userDoc = await db.collection('users').doc(userId).get();
-    if (userDoc.exists && userDoc.data().pushSubscription) {
-      await _sendPush(userId, userDoc.data().pushSubscription, { title, body: message, url: '/notifications.html', tag: `notification-${type}` });
-    }
+    const sub = await getPushSubscription(userId);
+    if (sub) await _sendPush(userId, sub, { title, body: message, url: '/notifications.html', tag: `notification-${type}` });
   } catch (error) {
     console.error('Failed to create notification:', error);
   }
-}
-
-// ── Helper: Get wallet balance ──
-async function getWalletBalance(userId) {
-  const doc = await db.collection('users').doc(userId).get();
-  const wallet = doc.data()?.wallet || { available_balance: 0, pending_balance: 0 };
-  return { available: wallet.available_balance || 0, pending: wallet.pending_balance || 0 };
 }
 
 // ── Helper: validate a money amount (rejects strings like "5abc", NaN, negatives) ──
@@ -234,10 +232,10 @@ io.on('connection', (socket) => {
     io.to(msg.recipientId).emit('receive_message', msg);
     if (pushReady && db && !onlineUsers.has(msg.recipientId)) {
       try {
-        const userSnap = await db.collection('users').doc(msg.recipientId).get();
-        if (userSnap.exists && userSnap.data().pushSubscription) {
+        const sub = await getPushSubscription(msg.recipientId);
+        if (sub) {
           const preview = msg.text ? msg.text.slice(0, 100) : msg.mediaType ? '📎 ' + msg.mediaType : 'New message';
-          await _sendPush(msg.recipientId, userSnap.data().pushSubscription, {
+          await _sendPush(msg.recipientId, sub, {
             title: `💬 ${msg.senderName || 'New message'}`, body: preview, url: '/messages.html', tag: 'fcz-message'
           });
         }
@@ -277,456 +275,6 @@ app.get('/api/health', (req, res) => {
 });
 
 // ============================================================================
-// WALLET SYSTEM  (each route defined exactly once)
-// ============================================================================
-
-// GET balance
-app.get('/api/wallet/balance', verifyToken, async (req, res) => {
-  try {
-    const doc = await db.collection('users').doc(req.user.uid).get();
-    const wallet = doc.data()?.wallet || { available_balance: 0, pending_balance: 0 };
-    res.json({
-      available_balance: wallet.available_balance || 0,
-      pending_balance:   wallet.pending_balance   || 0,
-      total_balance:    (wallet.available_balance || 0) + (wallet.pending_balance || 0),
-      currency: 'USD'
-    });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch balance' });
-  }
-});
-
-// POST deposit — ADMIN ONLY (manual credit). Customer top-ups must come from a verified
-// payment callback, never from a client-supplied amount.
-app.post('/api/wallet/deposit', verifyToken, requireAdmin, async (req, res) => {
-  const { userId, paymentMethod, transactionId } = req.body;
-  const amount = parseAmount(req.body.amount);
-  if (!userId || typeof userId !== 'string') return res.status(400).json({ error: 'userId required' });
-  if (!amount) return res.status(400).json({ error: 'Invalid amount' });
-  if (amount < 1) return res.status(400).json({ error: 'Minimum deposit is $1 USD' });
-  try {
-    const userRef = db.collection('users').doc(userId);
-    await db.runTransaction(async (tx) => {
-      const doc = await tx.get(userRef);
-      if (!doc.exists) throw new Error('User not found');
-      tx.update(userRef, {
-        'wallet.available_balance': admin.firestore.FieldValue.increment(amount),
-        'wallet.last_deposit': admin.firestore.FieldValue.serverTimestamp(),
-        'wallet.last_deposit_amount': amount
-      });
-      tx.set(db.collection('wallet_transactions').doc(), {
-        userId, type: 'deposit', amount, currency: 'USD',
-        paymentMethod: paymentMethod || 'manual',
-        transactionId: transactionId || `DEP-${Date.now()}`,
-        creditedBy: req.user.uid,
-        status: 'completed', createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    await createNotification(userId, 'wallet_credit', 'Wallet Funded',
-      `$${amount.toFixed(2)} USD has been added to your wallet.`, 'wallet');
-    res.json({ success: true, message: `$${amount.toFixed(2)} USD added to wallet` });
-  } catch (error) {
-    console.error('Deposit error:', error);
-    res.status(400).json({ error: error.message || 'Deposit failed' });
-  }
-});
-
-// POST withdraw
-app.post('/api/wallet/withdraw', verifyToken, async (req, res) => {
-  const { method, accountDetails } = req.body;
-  const amount = parseAmount(req.body.amount);
-  const validMethods = ['ecocash', 'onemoney', 'innbucks', 'zimswitch', 'bank_transfer'];
-  if (!validMethods.includes(method)) return res.status(400).json({ error: 'Invalid withdrawal method' });
-  if (!amount || amount <= 0)  return res.status(400).json({ error: 'Invalid amount' });
-  if (amount < 5) return res.status(400).json({ error: 'Minimum withdrawal is $5 USD' });
-  try {
-    const userRef = db.collection('users').doc(req.user.uid);
-    let withdrawalId = null;
-    await db.runTransaction(async (tx) => {
-      const doc = await tx.get(userRef);
-      const available = doc.data()?.wallet?.available_balance || 0;
-      if (available < amount) throw new Error('Insufficient available balance');
-      tx.update(userRef, { 'wallet.available_balance': admin.firestore.FieldValue.increment(-amount) });
-      const withdrawalRef = db.collection('withdrawals').doc();
-      withdrawalId = withdrawalRef.id;
-      tx.set(withdrawalRef, {
-        userId: req.user.uid, amount, method, accountDetails,
-        status: 'pending', currency: 'USD', createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-      tx.set(db.collection('wallet_transactions').doc(), {
-        userId: req.user.uid, type: 'withdrawal_request', amount, currency: 'USD',
-        method, status: 'pending', withdrawalId, createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    await createNotification(req.user.uid, 'withdrawal_request', 'Withdrawal Request Submitted',
-      `Your request to withdraw $${Number(amount).toFixed(2)} USD has been submitted for processing.`, 'wallet');
-    res.json({ success: true, message: `Withdrawal request for $${Number(amount).toFixed(2)} USD submitted`, withdrawalId });
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// GET transactions
-app.get('/api/wallet/transactions', verifyToken, async (req, res) => {
-  const { limit = 50, type } = req.query;
-  try {
-    let query = db.collection('wallet_transactions')
-      .where('userId', '==', req.user.uid)
-      .orderBy('createdAt', 'desc')
-      .limit(parseInt(limit));
-    if (type && type !== 'all') query = query.where('type', '==', type);
-    const snapshot = await query.get();
-    const transactions = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAt: doc.data().createdAt?.toDate?.() || new Date()
-    }));
-    res.json({ transactions });
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch transactions' });
-  }
-});
-
-// ============================================================================
-// ORDER / ESCROW SYSTEM  (each route defined exactly once)
-// ============================================================================
-
-// POST create order
-app.post('/api/orders/create', verifyToken, async (req, res) => {
-  const { items, sellerId, deliveryFee, paymentMethod } = req.body;
-  const totalAmount = parseAmount(req.body.totalAmount);
-  if (!Array.isArray(items) || !items.length || !totalAmount || typeof sellerId !== 'string' || !sellerId) return res.status(400).json({ error: 'Missing required fields' });
-  if (sellerId === req.user.uid) return res.status(400).json({ error: 'You cannot buy from yourself' });
-  try {
-    const buyerId = req.user.uid;
-    let orderId = null;
-    await db.runTransaction(async (tx) => {
-      const buyerRef  = db.collection('users').doc(buyerId);
-      const sellerRef = db.collection('users').doc(sellerId);
-      const buyerDoc  = await tx.get(buyerRef);
-      const available = buyerDoc.data()?.wallet?.available_balance || 0;
-      if (available < totalAmount) throw new Error('Insufficient wallet balance');
-      tx.update(buyerRef,  { 'wallet.available_balance': admin.firestore.FieldValue.increment(-totalAmount) });
-      tx.update(sellerRef, { 'wallet.pending_balance':   admin.firestore.FieldValue.increment(totalAmount) });
-      const orderRef = db.collection('orders').doc();
-      orderId = orderRef.id;
-      tx.set(orderRef, {
-        orderId, buyerId, sellerId, items,
-        totalAmount, deliveryFee: deliveryFee || 0,
-        paymentMethod: paymentMethod || 'wallet',
-        status: 'pending', escrowStatus: 'held', escrowReleased: false,
-        disputed: false,
-        createdAt:  admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt:  admin.firestore.FieldValue.serverTimestamp()
-      });
-      tx.set(db.collection('wallet_transactions').doc(), {
-        userId: buyerId, type: 'order_payment', amount: totalAmount,
-        currency: 'USD', orderId, sellerId, status: 'completed',
-        createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    const sellerDoc = await db.collection('users').doc(sellerId).get();
-    await createNotification(sellerId, 'order_placed', 'New Order Received!',
-      `You have a new order worth $${Number(totalAmount).toFixed(2)} USD.`, 'order', orderId);
-    res.json({ success: true, orderId, message: 'Order placed successfully. Funds held in escrow.' });
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// POST seller confirms order (before dispatch)
-app.post('/api/orders/confirm', verifyToken, async (req, res) => {
-  const { orderId } = req.body;
-  if (!orderId) return res.status(400).json({ error: 'orderId required' });
-  try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const orderDoc = await orderRef.get();
-    if (!orderDoc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = orderDoc.data();
-    if (order.sellerId !== req.user.uid) return res.status(403).json({ error: 'Only the seller can confirm this order' });
-    if (order.status !== 'pending') return res.status(400).json({ error: `Cannot confirm — order is already ${order.status}` });
-    await orderRef.update({
-      status: 'confirmed',
-      confirmedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt:   admin.firestore.FieldValue.serverTimestamp()
-    });
-    await createNotification(order.buyerId, 'order_confirmed', 'Order Confirmed',
-      `Your order #${orderId.slice(-8)} has been confirmed by the seller.`, 'order', orderId);
-    res.json({ success: true, message: 'Order confirmed.' });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// POST seller dispatches order
-app.post('/api/orders/dispatch', verifyToken, async (req, res) => {
-  const { orderId } = req.body;
-  if (!orderId) return res.status(400).json({ error: 'orderId required' });
-  try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const orderDoc = await orderRef.get();
-    if (!orderDoc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = orderDoc.data();
-    if (order.sellerId !== req.user.uid) return res.status(403).json({ error: 'Only the seller can mark as dispatched' });
-    if (order.status !== 'confirmed') return res.status(400).json({ error: 'Order must be confirmed before dispatch' });
-    const releaseAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    await orderRef.update({
-      status: 'dispatched',
-      dispatchedAt:    admin.firestore.FieldValue.serverTimestamp(),
-      escrowReleaseAt: releaseAt,
-      updatedAt:       admin.firestore.FieldValue.serverTimestamp()
-    });
-    await createNotification(order.buyerId, 'order_dispatched', 'Order Dispatched!',
-      `Your order #${orderId.slice(-8)} has been dispatched. Confirm delivery when it arrives.`, 'order', orderId);
-    res.json({ success: true, message: 'Order marked as dispatched. Escrow auto-releases in 48 hours.' });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// POST buyer confirms delivery — releases escrow immediately
-app.post('/api/orders/confirm-delivery', verifyToken, async (req, res) => {
-  const { orderId } = req.body;
-  if (!orderId) return res.status(400).json({ error: 'orderId required' });
-  try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const orderDoc = await orderRef.get();
-    if (!orderDoc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = orderDoc.data();
-    if (order.buyerId !== req.user.uid) return res.status(403).json({ error: 'Only the buyer can confirm delivery' });
-    if (order.status !== 'dispatched') return res.status(400).json({ error: 'Order must be dispatched before confirming delivery' });
-    if (order.escrowReleased) return res.status(400).json({ error: 'Escrow has already been released for this order' });
-
-    await db.runTransaction(async (tx) => {
-      // Re-read inside the transaction so two overlapping requests can't both release
-      const fresh = (await tx.get(orderRef)).data();
-      if (!fresh || fresh.status !== 'dispatched' || fresh.escrowReleased || fresh.disputed) throw new Error('Order is no longer eligible for release');
-      const sellerRef = db.collection('users').doc(order.sellerId);
-      // Move funds from pending → available
-      tx.update(sellerRef, {
-        'wallet.pending_balance':   admin.firestore.FieldValue.increment(-order.totalAmount),
-        'wallet.available_balance': admin.firestore.FieldValue.increment(order.totalAmount)
-      });
-      tx.update(orderRef, {
-        status:              'delivered',
-        deliveredAt:         admin.firestore.FieldValue.serverTimestamp(),
-        escrowReleased:      true,
-        escrowReleaseMethod: 'buyer_confirmation',
-        updatedAt:           admin.firestore.FieldValue.serverTimestamp()
-      });
-      tx.set(db.collection('wallet_transactions').doc(), {
-        userId: order.sellerId, type: 'escrow_release', amount: order.totalAmount,
-        currency: 'USD', orderId, buyerId: order.buyerId,
-        method: 'buyer_confirmation', status: 'completed',
-        createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    await createNotification(order.sellerId, 'transaction_success', 'Payment Released! 🎉',
-      `$${Number(order.totalAmount).toFixed(2)} USD released to your available balance.`, 'wallet');
-    res.json({ success: true, message: 'Delivery confirmed. Funds released to seller.' });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// POST raise dispute — freezes escrow
-app.post('/api/orders/dispute', verifyToken, async (req, res) => {
-  const { orderId, reason } = req.body;
-  if (!orderId) return res.status(400).json({ error: 'orderId required' });
-  if (typeof reason !== 'string') return res.status(400).json({ error: 'Reason required' });
-  if (!reason || reason.trim().length < 10)
-    return res.status(400).json({ error: 'Please provide a detailed reason (minimum 10 characters)' });
-  try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const orderDoc = await orderRef.get();
-    if (!orderDoc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = orderDoc.data();
-    if (order.buyerId !== req.user.uid) return res.status(403).json({ error: 'Only the buyer can raise a dispute' });
-    if (order.disputed) return res.status(400).json({ error: 'A dispute has already been raised for this order' });
-    if (order.escrowReleased) return res.status(400).json({ error: 'Cannot dispute — escrow already released' });
-    await db.runTransaction(async (tx) => {
-      const fresh = (await tx.get(orderRef)).data();
-      if (fresh.escrowReleased || fresh.disputed) throw new Error('Order can no longer be disputed');
-      tx.update(orderRef, {
-        disputed: true, disputeReason: reason.trim(),
-        disputedAt:  admin.firestore.FieldValue.serverTimestamp(),
-        status:      'disputed',
-        escrowStatus:'frozen',
-        updatedAt:   admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    // Notify all admins
-    const adminSnap = await db.collection('users').where('role', '==', 'administrator').get();
-    await Promise.all(adminSnap.docs.map(d =>
-      createNotification(d.id, 'dispute_raised', 'Order Dispute Raised',
-        `Order #${orderId.slice(-8)}: ${reason.slice(0, 100)}`, 'dispute', orderId)
-    ));
-    res.json({ success: true, message: 'Dispute raised. Funds frozen pending admin review.' });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// POST admin resolves dispute
-app.post('/api/orders/resolve-dispute', verifyToken, requireAdmin, async (req, res) => {
-  const { orderId, resolution, releaseTo } = req.body;
-  // releaseTo: 'seller' | 'buyer'
-  if (!['seller', 'buyer'].includes(releaseTo))
-    return res.status(400).json({ error: 'releaseTo must be "seller" or "buyer"' });
-  if (!resolution || resolution.trim().length < 5)
-    return res.status(400).json({ error: 'Resolution note required' });
-  try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const orderDoc = await orderRef.get();
-    if (!orderDoc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = orderDoc.data();
-    if (!order.disputed) return res.status(400).json({ error: 'No active dispute on this order' });
-    if (order.escrowReleased) return res.status(400).json({ error: 'Escrow already released' });
-
-    await db.runTransaction(async (tx) => {
-      const fresh = (await tx.get(orderRef)).data();
-      if (!fresh || !fresh.disputed || fresh.escrowReleased) throw new Error('Dispute already resolved');
-      if (releaseTo === 'seller') {
-        // Funds go to seller
-        const sellerRef = db.collection('users').doc(order.sellerId);
-        tx.update(sellerRef, {
-          'wallet.pending_balance':   admin.firestore.FieldValue.increment(-order.totalAmount),
-          'wallet.available_balance': admin.firestore.FieldValue.increment(order.totalAmount)
-        });
-      } else {
-        // Refund buyer
-        const buyerRef  = db.collection('users').doc(order.buyerId);
-        const sellerRef = db.collection('users').doc(order.sellerId);
-        tx.update(buyerRef,  { 'wallet.available_balance': admin.firestore.FieldValue.increment(order.totalAmount) });
-        tx.update(sellerRef, { 'wallet.pending_balance':   admin.firestore.FieldValue.increment(-order.totalAmount) });
-      }
-      tx.update(orderRef, {
-        status: 'dispute_resolved', disputed: false,
-        escrowReleased: true, escrowReleaseMethod: `admin_${releaseTo}`,
-        disputeResolution: resolution.trim(),
-        resolvedAt: admin.firestore.FieldValue.serverTimestamp(),
-        resolvedBy: req.user.uid,
-        updatedAt:  admin.firestore.FieldValue.serverTimestamp()
-      });
-      tx.set(db.collection('wallet_transactions').doc(), {
-        userId: releaseTo === 'seller' ? order.sellerId : order.buyerId,
-        type: 'dispute_resolution', amount: order.totalAmount,
-        currency: 'USD', orderId, method: `admin_${releaseTo}`, status: 'completed',
-        createdAt: admin.firestore.FieldValue.serverTimestamp()
-      });
-    });
-
-    const sellerMsg = releaseTo === 'seller'
-      ? `Dispute resolved in your favour. $${Number(order.totalAmount).toFixed(2)} USD released.`
-      : `Dispute resolved. Funds refunded to buyer.`;
-    const buyerMsg = releaseTo === 'buyer'
-      ? `Dispute resolved in your favour. $${Number(order.totalAmount).toFixed(2)} USD refunded.`
-      : `Dispute resolved. Funds released to seller.`;
-    await createNotification(order.sellerId, 'dispute_resolved', 'Dispute Resolved', sellerMsg, 'order', orderId);
-    await createNotification(order.buyerId,  'dispute_resolved', 'Dispute Resolved', buyerMsg,  'order', orderId);
-    res.json({ success: true, message: `Dispute resolved — funds released to ${releaseTo}.` });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// GET order details (buyer or seller only)
-app.get('/api/orders/:orderId', verifyToken, async (req, res) => {
-  try {
-    const doc = await db.collection('orders').doc(req.params.orderId).get();
-    if (!doc.exists) return res.status(404).json({ error: 'Order not found' });
-    const order = doc.data();
-    if (order.buyerId !== req.user.uid && order.sellerId !== req.user.uid)
-      return res.status(403).json({ error: 'Access denied' });
-    res.json({ order: { id: doc.id, ...order, createdAt: order.createdAt?.toDate?.() || null } });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// GET orders list for current user
-app.get('/api/orders', verifyToken, async (req, res) => {
-  const { role = 'buyer', status, limit = 20 } = req.query;
-  try {
-    const field = role === 'seller' ? 'sellerId' : 'buyerId';
-    let query = db.collection('orders')
-      .where(field, '==', req.user.uid)
-      .orderBy('createdAt', 'desc')
-      .limit(parseInt(limit));
-    if (status) query = query.where('status', '==', status);
-    const snap = await query.get();
-    const orders = snap.docs.map(d => ({
-      id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate?.() || null
-    }));
-    res.json({ orders });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// ============================================================================
-// ESCROW AUTO-RELEASE CRON (hourly, releases after 48h)
-// ============================================================================
-
-async function runHourlyEscrowRelease() {
-  if (!db) return;
-  console.log('[Cron] Escrow auto-release check:', new Date().toISOString());
-  const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
-  try {
-    const snap = await db.collection('orders')
-      .where('status', '==', 'dispatched')
-      .where('disputed', '==', false)
-      .where('escrowReleased', '==', false)
-      .get();
-    let released = 0;
-    for (const doc of snap.docs) {
-      const order = doc.data();
-      const dispatched = order.dispatchedAt?.toMillis?.();
-      if (!dispatched || Date.now() - dispatched < FORTY_EIGHT_HOURS) continue;
-      try {
-        await db.runTransaction(async (tx) => {
-          const fresh = (await tx.get(doc.ref)).data();
-          if (!fresh || fresh.status !== 'dispatched' || fresh.escrowReleased || fresh.disputed) throw new Error('already handled');
-          const sellerRef = db.collection('users').doc(order.sellerId);
-          tx.update(sellerRef, {
-            'wallet.pending_balance':   admin.firestore.FieldValue.increment(-order.totalAmount),
-            'wallet.available_balance': admin.firestore.FieldValue.increment(order.totalAmount)
-          });
-          tx.update(doc.ref, {
-            status: 'delivered', autoReleased: true, escrowReleased: true,
-            escrowReleaseMethod: 'auto_48hr',
-            completedAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAt:   admin.firestore.FieldValue.serverTimestamp()
-          });
-          tx.set(db.collection('wallet_transactions').doc(), {
-            userId: order.sellerId, type: 'escrow_release', amount: order.totalAmount,
-            currency: 'USD', orderId: doc.id, buyerId: order.buyerId,
-            method: 'auto_release', status: 'completed',
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-          });
-        });
-        released++;
-        await createNotification(order.sellerId, 'transaction_success', 'Funds Auto-Released 🎉',
-          `$${Number(order.totalAmount).toFixed(2)} USD for order #${doc.id.slice(-8)} released after 48 hours.`, 'wallet');
-      } catch (err) {
-        console.error(`Failed to auto-release order ${doc.id}:`, err.message);
-      }
-    }
-    console.log(`[Cron] Auto-released ${released} orders`);
-  } catch (err) {
-    console.error('[Cron] Escrow routine error:', err.message);
-  }
-}
-cron.schedule('0 * * * *', runHourlyEscrowRelease);
-// Render's free tier sleeps, which stops the in-process schedule above. A GitHub Action calls this hourly instead.
-app.post('/api/cron/escrow', async (req, res) => {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers['x-cron-secret'] !== secret) return res.status(401).json({ error: 'Invalid cron secret' });
-  await runHourlyEscrowRelease();
-  res.json({ success: true });
-});
-
-// ============================================================================
 // NOTIFICATIONS
 // ============================================================================
 
@@ -762,9 +310,12 @@ app.post('/api/notifications/mark-read', verifyToken, async (req, res) => {
 app.post('/api/notifications/mark-all-read', verifyToken, async (req, res) => {
   try {
     const snap = await db.collection('notifications').where('userId', '==', req.user.uid).where('read', '==', false).get();
-    const batch = db.batch();
-    snap.forEach(d => batch.update(d.ref, { read: true, readAt: admin.firestore.FieldValue.serverTimestamp() }));
-    await batch.commit();
+    // Firestore batches are capped at 500 writes, so commit in chunks
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const batch = db.batch();
+      snap.docs.slice(i, i + 400).forEach(d => batch.update(d.ref, { read: true, readAt: admin.firestore.FieldValue.serverTimestamp() }));
+      await batch.commit();
+    }
     res.json({ success: true, count: snap.size });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -908,15 +459,20 @@ app.get('/api/weather', async (req, res) => {
 app.post('/api/upload', verifyToken, upload.single('file'), async (req, res) => {
   if (!supabaseReady) return res.status(503).json({ error: 'Storage not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file found in request' });
+  // Allowlist: files go to a PUBLIC bucket, so never accept HTML/SVG/scripts or other active content
+  const mime = String(req.file.mimetype || '').split(';')[0].trim().toLowerCase(); // 'audio/webm;codecs=opus' -> 'audio/webm'
+  const FOLDER_BY_MIME = (m) =>
+    /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(m) ? 'images' :
+    /^video\/(mp4|webm|quicktime|3gpp)$/.test(m) ? 'videos' :
+    /^audio\/(webm|ogg|mpeg|mp3|mp4|wav|x-wav|aac|x-m4a|3gpp)$/.test(m) ? 'audio' :
+    /^(application\/(pdf|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z.]+)|text\/(plain|csv))$/.test(m) ? 'docs' : null;
+  const folder = FOLDER_BY_MIME(mime);
+  if (!folder) return res.status(400).json({ error: 'This file type is not allowed. Upload a photo, video, voice note, PDF or Office document.' });
   try {
-    const ext      = path.extname(req.file.originalname) || '';
+    const ext      = (path.extname(req.file.originalname || '').toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || [''])[0];
     const filename = `${req.user.uid}-${Date.now()}${ext}`;
-    let folder = 'docs';
-    if (req.file.mimetype.startsWith('image/')) folder = 'images';
-    if (req.file.mimetype.startsWith('video/')) folder = 'videos';
-    if (req.file.mimetype.startsWith('audio/')) folder = 'audio';
     const filePath = `${folder}/${filename}`;
-    const { error } = await supabase.storage.from('media-bucket').upload(filePath, req.file.buffer, { contentType: req.file.mimetype, upsert: false });
+    const { error } = await supabase.storage.from('media-bucket').upload(filePath, req.file.buffer, { contentType: mime, upsert: false });
     if (error) throw error;
     const { data: { publicUrl } } = supabase.storage.from('media-bucket').getPublicUrl(filePath);
     res.json({ success: true, url: publicUrl, type: folder });
@@ -934,12 +490,16 @@ app.get('/api/push/vapid-key', (req, res) => {
   res.json({ publicKey: process.env.VAPID_PUBLIC_KEY });
 });
 
+const validSubscription = (sub) => !!sub && typeof sub.endpoint === 'string' && /^https:\/\//.test(sub.endpoint) && !!sub.keys && typeof sub.keys === 'object';
+
 app.post('/api/push/subscribe', verifyToken, async (req, res) => {
   if (!pushReady || !db) return res.status(503).json({ error: 'Service unavailable' });
+  const sub = req.body.subscription;
+  if (!validSubscription(sub)) return res.status(400).json({ error: 'Invalid subscription' });
   try {
-    await db.collection('users').doc(req.user.uid).update({
-      pushSubscription: req.body.subscription,
-      pushUpdatedAt: admin.firestore.FieldValue.serverTimestamp()
+    await db.collection('pushSubscriptions').doc(req.user.uid).set({
+      subscription: sub, endpoint: sub.endpoint,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
     res.json({ success: true });
   } catch (e) {
@@ -950,11 +510,11 @@ app.post('/api/push/subscribe', verifyToken, async (req, res) => {
 app.post('/api/push/resubscribe', async (req, res) => {
   if (!db) return res.json({ success: false });
   const { oldEndpoint, subscription } = req.body;
-  if (!subscription || !oldEndpoint) return res.json({ success: false });
+  if (!oldEndpoint || typeof oldEndpoint !== 'string' || !validSubscription(subscription)) return res.json({ success: false });
   try {
-    const snap = await db.collection('users').where('pushSubscription.endpoint', '==', oldEndpoint).limit(1).get();
+    const snap = await db.collection('pushSubscriptions').where('endpoint', '==', oldEndpoint).limit(1).get();
     if (snap.empty) return res.json({ success: false, reason: 'not_found' });
-    await snap.docs[0].ref.update({ pushSubscription: subscription, pushUpdatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    await snap.docs[0].ref.set({ subscription, endpoint: subscription.endpoint, updatedAt: admin.firestore.FieldValue.serverTimestamp() });
     res.json({ success: true });
   } catch (e) {
     res.json({ success: false, reason: e.message });
@@ -966,17 +526,23 @@ app.post('/api/push/broadcast', verifyToken, requireAdmin, async (req, res) => {
   const { title, body, url, tag, district } = req.body;
   if (!title) return res.status(400).json({ error: 'title is required' });
   try {
-    let query = db.collection('users');
-    if (district) query = query.where('district', '==', district);
-    const usersSnap = await query.get();
+    let subDocs;
+    if (district) {
+      // Everyone in the district, then their subscriptions (fetched by id, in chunks)
+      const usersSnap = await db.collection('users').where('district', '==', district).select().get();
+      const refs = usersSnap.docs.map(d => db.collection('pushSubscriptions').doc(d.id));
+      subDocs = [];
+      for (let i = 0; i < refs.length; i += 300) subDocs.push(...await db.getAll(...refs.slice(i, i + 300)));
+      subDocs = subDocs.filter(d => d.exists);
+    } else {
+      subDocs = (await db.collection('pushSubscriptions').get()).docs;
+    }
     const payload = { title, body: body || '', url: url || '/notifications.html', tag: tag || 'fcz-alert' };
     let sent = 0;
-    await Promise.allSettled(
-      usersSnap.docs.filter(d => d.data().pushSubscription).map(async d => {
-        const ok = await _sendPush(d.id, d.data().pushSubscription, payload);
-        if (ok) sent++;
-      })
-    );
+    await Promise.allSettled(subDocs.map(async d => {
+      const ok = await _sendPush(d.id, d.data().subscription, payload);
+      if (ok) sent++;
+    }));
     res.json({ success: true, sent });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -988,9 +554,9 @@ app.post('/api/notify/message', verifyToken, async (req, res) => {
   const { recipientId, senderName, preview } = req.body;
   if (!recipientId) return res.status(400).json({ error: 'recipientId required' });
   try {
-    const snap = await db.collection('users').doc(recipientId).get();
-    if (!snap.exists || !snap.data().pushSubscription) return res.json({ success: false, reason: 'no_subscription' });
-    const ok = await _sendPush(recipientId, snap.data().pushSubscription, {
+    const sub = await getPushSubscription(recipientId);
+    if (!sub) return res.json({ success: false, reason: 'no_subscription' });
+    const ok = await _sendPush(recipientId, sub, {
       title: `💬 ${senderName || 'New message'}`,
       body: preview ? preview.slice(0, 120) : 'You have a new message',
       url: '/messages.html', tag: 'fcz-message'
@@ -1154,11 +720,11 @@ async function runDailyPriceCron(force = false) {
     _lastCronStatus = 'success';
     console.log(`[Cron] ${commodities.length} price docs written`);
     if (pushReady && cronState.lastPushDate !== todayStr) { // at most one price push per day
-      const usersSnap = await db.collection('users').get();
+      const subsSnap = await db.collection('pushSubscriptions').get();
       let sent = 0;
       await Promise.allSettled(
-        usersSnap.docs.filter(d => d.data().pushSubscription).map(async d => {
-          if (await _sendPush(d.id, d.data().pushSubscription, { title: '📊 Daily Market Prices Updated', body: `Fresh prices for ${todayStr} are now available.`, url: '/market-prices.html', tag: 'fcz-prices-daily' })) sent++;
+        subsSnap.docs.map(async d => {
+          if (await _sendPush(d.id, d.data().subscription, { title: '📊 Daily Market Prices Updated', body: `Fresh prices for ${todayStr} are now available.`, url: '/market-prices.html', tag: 'fcz-prices-daily' })) sent++;
         })
       );
       await stateRef.set({ lastPushDate: todayStr }, { merge: true });
@@ -1213,7 +779,7 @@ async function buildUserContext(uid) {
       const seen = new Set(); const prices = [];
       pricesRes.value.docs.forEach(d => { const p = d.data(); const k = `${p.commodity}|${p.district}`; if (!seen.has(k)) { seen.add(k); prices.push(p); } });
       prices.sort((a, b) => (a.district === userDistrict ? -1 : b.district === userDistrict ? 1 : 0));
-      context += '\nMarket Prices (ZiG):\n';
+      context += '\nPlatform guide prices (ZiG — indicative only, NOT official market quotes):\n';
       prices.slice(0, 12).forEach(p => {
         const arrow = p.trend === 'up' ? '↑' : p.trend === 'down' ? '↓' : '→';
         context += `  ${p.commodity} (${p.district}): ZiG ${p.price} ${p.unit} ${arrow}\n`;
@@ -1244,96 +810,99 @@ async function buildUserContext(uid) {
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_URL     = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-const chatLimiter    = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many chat requests. Please wait a moment.' } });
+const chatLimiter    = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => (req.user && req.user.uid) || 'anon', // per user, not per IP: carriers put many people behind one IP
+  message: { error: 'Too many chat requests. Please wait a moment.' } });
 
-const AGRI_SYSTEM_PROMPT = `You are AgroBot, an expert agricultural assistant for FarmConnectZW — Zimbabwe's national agricultural coordination platform. You help farmers, extension officers, and suppliers across Zimbabwe.
+const AGRI_SYSTEM_PROMPT = `You are AgroBot, the farming assistant inside FarmConnectZW, Zimbabwe's agricultural coordination platform. You help smallholder and commercial farmers, Agritex extension officers, and input suppliers.
 
-Your expertise covers:
-- Zimbabwean crop farming: maize, tobacco, wheat, soya, cotton, groundnuts, vegetables, fruit
-- Livestock management: cattle, goats, sheep, poultry, pigs — including Zimbabwean breeds
-- Pest and disease identification and control (e.g. fall armyworm, foot-and-mouth, Newcastle disease)
-- Soil management, fertilizers (Compound D, AN, urea), and irrigation
-- Zimbabwe's seasons: rainy season (Nov–Mar), dry season (Apr–Oct)
-- Market prices, ZiG currency, and selling strategies
-- Agritex extension services and government agricultural programs
-- Weather patterns across Zimbabwe's provinces and districts
+Your expertise:
+- Zimbabwean crop farming: maize, tobacco, wheat, soya, cotton, groundnuts, sugar beans, vegetables, fruit
+- Livestock: cattle, goats, sheep, poultry, pigs, including common Zimbabwean breeds
+- Pests and diseases (e.g. fall armyworm, foot-and-mouth, Newcastle disease, tick-borne diseases)
+- Soil health, fertilisers (Compound D, AN, urea, lime), conservation farming, irrigation
+- Zimbabwe's seasons: rainy season (Nov-Mar), dry season (Apr-Oct), and the agro-ecological regions
+- Marketing, selling strategies, and the ZiG currency
+- Agritex extension services and government agricultural programmes
 
-Rules:
-- Keep answers practical, actionable, and relevant to Zimbabwean conditions
-- When the user context block is present, USE it — reference the user's district, livestock, listings, and real market prices
-- If market prices are in context, quote them with ZiG amount and trend arrow
-- If a question is unrelated to agriculture or rural livelihoods, politely redirect
-- Be warm and encouraging — most users are smallholder farmers
-- Respond in the same language as the user (English or Shona/Ndebele if detected)
-- Keep responses concise — under 200 words unless detail is genuinely needed`;
+How to answer:
+- Be practical and specific to Zimbabwean conditions and to inputs people can actually buy locally.
+- Reply in the language the user writes in (English, Shona or Ndebele). Keep Shona and Ndebele simple; for a technical term you are unsure of, give the English term in brackets.
+- Users read on phones. Use short paragraphs, bullets for steps, and **bold** for key actions and numbers. Avoid tables unless comparing several items. Stay under about 200 words unless more detail is genuinely needed.
+- When a LIVE USER CONTEXT block is present, use it naturally (their district, livestock, listings, yields). Never invent details about the user: if something is not in the context, ask.
+- Prices: prices in the context are indicative platform guide prices, not official quotes. When you quote one, call it a guide price, give the unit and trend arrow, and remind the user to confirm with the buyer, a local market or AMA before selling. If no price is in the context, say you do not have a current figure. Never make one up.
 
-// Chat route — accepts both JSON (text only) and multipart (with files/audio)
+Safety:
+- Chemicals: tell users to follow the product label, wear protective clothing, and observe re-entry and harvest waiting periods. If you are not sure of a rate, say to check the label or ask an Agritex officer. Do not invent doses.
+- Animal health: for a suspected notifiable disease (foot-and-mouth, anthrax, Newcastle disease, African swine fever, lumpy skin disease), tell the farmer to isolate the animals and contact the nearest Veterinary Services office or Agritex officer straight away. For serious illness, recommend a vet and give only basic first aid.
+- Photos: describe what you can see, give the most likely causes, say how sure you are, and suggest how to confirm.
+- Do not give human medical, legal or investment advice; briefly point to a qualified professional.
+- If a question has nothing to do with farming or rural livelihoods, politely steer back to farming.
+- Be warm and encouraging. Most users are smallholder farmers.`;
+
+const CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+const CHAT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Chat route — JSON (text only) or multipart (text + photos)
 app.post('/api/chat', verifyToken, chatLimiter, upload.any(), async (req, res) => {
-  if (!GEMINI_API_KEY) return res.status(503).json({ error: 'Chatbot not configured. Add GEMINI_API_KEY to environment variables.' });
+  if (!GEMINI_API_KEY) return res.status(503).json({ error: 'AgroBot is not configured yet.' });
 
-  // Works for both JSON and FormData
-  const message = req.body.message;
-  const history = (() => { try { return JSON.parse(req.body.history || '[]'); } catch { return []; } })();
+  const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+  const history = (() => { try { const h = JSON.parse(req.body.history || '[]'); return Array.isArray(h) ? h : []; } catch { return []; } })();
+  const page    = typeof req.body.page === 'string' && /^[a-z0-9-]{1,40}$/.test(req.body.page) ? req.body.page : '';
   const files   = req.files || [];
-  const hasAudio = files.some(f => f.mimetype.startsWith('audio/'));
 
+  if (files.some(f => !CHAT_IMAGE_TYPES.has(f.mimetype))) return res.status(400).json({ error: 'Only photos (JPG, PNG or WebP) can be attached.' });
+  if (files.length > 3) return res.status(400).json({ error: 'You can attach up to 3 photos.' });
+  if (files.some(f => f.size > CHAT_MAX_IMAGE_BYTES)) return res.status(400).json({ error: 'That photo is too large. Try one under 5 MB.' });
   if (!message && !files.length) return res.status(400).json({ error: 'Message is required' });
-  if (message && message.length > 2000) return res.status(400).json({ error: 'Message too long (max 2000 characters)' });
+  if (message.length > 2000) return res.status(400).json({ error: 'Message too long (max 2000 characters)' });
 
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 45000);
   try {
     const liveContext = await buildUserContext(req.user.uid);
+    const systemText  = AGRI_SYSTEM_PROMPT + liveContext + (page ? `\nThe user is currently on the "${page}" page of the app.\n` : '');
 
-    // Build Gemini content parts
-    const userParts = [];
+    const userParts = files.map(f => ({ inlineData: { mimeType: f.mimetype, data: f.buffer.toString('base64') } }));
+    userParts.push({ text: message || 'Please look at this photo and tell me what you see.' });
 
-    // Attach images inline (base64) so Gemini can see them
-    for (const file of files) {
-      if (file.mimetype.startsWith('image/')) {
-        userParts.push({
-          inlineData: {
-            mimeType: file.mimetype,
-            data: file.buffer.toString('base64')
-          }
-        });
-      }
-    }
-
-    // Attach document filenames as text context (Gemini can't parse PDFs directly without Document AI)
-    const docFiles = files.filter(f => !f.mimetype.startsWith('image/') && !f.mimetype.startsWith('audio/'));
-    if (docFiles.length) {
-      userParts.push({ text: `[User also attached: ${docFiles.map(f => f.originalname).join(', ')}]` });
-    }
-
-    if (hasAudio) {
-      userParts.push({ text: '[User sent a voice message — transcription not available server-side. Respond based on text message if provided.]' });
-    }
-
-    // Main message text
-    userParts.push({ text: `${AGRI_SYSTEM_PROMPT}${liveContext}\n\nUser message: ${(message || '').trim()}` });
-
-    const contents = [];
-    const turns = (Array.isArray(history) ? history : [])
-      .filter(t => t && typeof t.text === 'string' && t.text.trim()).slice(-6);
+    const turns = history.filter(t => t && typeof t.text === 'string' && t.text.trim()).slice(-6);
     while (turns.length && turns[0].role === 'model') turns.shift(); // Gemini wants the first turn to be the user's
-    turns.forEach(turn => contents.push({ role: turn.role === 'model' ? 'model' : 'user', parts: [{ text: turn.text.slice(0, 2000) }] }));
+    const contents = turns.map(t => ({ role: t.role === 'model' ? 'model' : 'user', parts: [{ text: t.text.slice(0, 2000) }] }));
     contents.push({ role: 'user', parts: userParts });
 
-    const geminiRes = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
+    const geminiRes = await fetch(GEMINI_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents })
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY }, // header, not ?key= (keeps the key out of URLs and logs)
+      signal: ctl.signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig: { temperature: 0.6, maxOutputTokens: 1024, thinkingConfig: { thinkingBudget: 0 } }
+      })
     });
-    const data = await geminiRes.json();
+    const data = await geminiRes.json().catch(() => ({}));
     if (!geminiRes.ok) {
-      console.error('Gemini error:', geminiRes.status, data);
-      return res.status(502).json({ error: data.error?.message || 'AI service temporarily unavailable' });
+      console.error('Gemini error:', geminiRes.status, data && data.error && data.error.message);
+      if (geminiRes.status === 429) return res.status(429).json({ error: 'AgroBot is busy right now. Try again in a minute.' });
+      return res.status(502).json({ error: 'AgroBot is temporarily unavailable. Try again shortly.' });
     }
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!reply) return res.status(502).json({ error: 'No response from AI' });
-    res.json({ reply: reply.trim() });
+    const cand  = data.candidates && data.candidates[0];
+    const reply = cand && cand.content && cand.content.parts ? cand.content.parts.map(p => p.text || '').join('').trim() : '';
+    if (!reply) {
+      if ((data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason === 'SAFETY')) {
+        return res.json({ reply: 'I can’t help with that one. Ask me anything about your crops, livestock or the market and I’ll do my best.' });
+      }
+      return res.status(502).json({ error: 'AgroBot had no answer. Try rephrasing your question.' });
+    }
+    res.json({ reply });
   } catch (e) {
+    if (e.name === 'AbortError') return res.status(504).json({ error: 'AgroBot took too long to answer. Try again.' });
     console.error('Chat error:', e.message);
     res.status(500).json({ error: 'Chat service error' });
+  } finally {
+    clearTimeout(timer);
   }
 });
 
