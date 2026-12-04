@@ -168,7 +168,7 @@ async function _sendPush(userId, subscription, payload) {
 }
 
 // ── Helper: Create notification ──
-async function createNotification(userId, type, title, message, linkType, linkId = null, url = '/notifications.html') {
+async function createNotification(userId, type, title, message, linkType, linkId = null) {
   if (!db) return;
   try {
     await db.collection('notifications').add({
@@ -177,7 +177,7 @@ async function createNotification(userId, type, title, message, linkType, linkId
       linkType, linkId
     });
     const sub = await getPushSubscription(userId);
-    if (sub) await _sendPush(userId, sub, { title, body: message, url, tag: `notification-${type}` });
+    if (sub) await _sendPush(userId, sub, { title, body: message, url: '/notifications.html', tag: `notification-${type}` });
   } catch (error) {
     console.error('Failed to create notification:', error);
   }
@@ -456,7 +456,21 @@ app.get('/api/weather', async (req, res) => {
 // FILE UPLOAD (Supabase)
 // ============================================================================
 
-app.post('/api/upload', verifyToken, upload.single('file'), async (req, res) => {
+// Pages send the file as "media" (chat, listings, supplier products); accept "file" too.
+// Multer errors are returned as JSON so the pages can show a real message instead of failing to parse HTML.
+const uploadOne = upload.fields([{ name: 'media', maxCount: 1 }, { name: 'file', maxCount: 1 }]);
+function acceptUpload(req, res, next) {
+  uploadOne(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File is too large (max 50 MB).' });
+      return res.status(400).json({ error: 'Upload failed: ' + (err.message || 'bad request') });
+    }
+    req.file = (req.files?.media || req.files?.file || [])[0];
+    next();
+  });
+}
+
+app.post('/api/upload', verifyToken, acceptUpload, async (req, res) => {
   if (!supabaseReady) return res.status(503).json({ error: 'Storage not configured' });
   if (!req.file) return res.status(400).json({ error: 'No file found in request' });
   // Allowlist: files go to a PUBLIC bucket, so never accept HTML/SVG/scripts or other active content
@@ -567,60 +581,6 @@ app.post('/api/notify/message', verifyToken, async (req, res) => {
   }
 });
 
-// ── Order tracking notifications ──
-// The client only says WHICH order changed. Who gets told, and what they are told, is worked out here from the
-// order document itself, so nobody can use this endpoint to message arbitrary users or send arbitrary text.
-//   seller moved the order on  -> tell the buyer
-//   buyer just placed an order -> tell the seller
-// Each status is announced once per order (notifiedStatus), so repeated calls cannot spam anyone.
-const ORDER_PUSH_TEXT = {
-  placed:     'was placed',
-  pending:    'is now Pending: the seller is getting it ready',
-  confirmed:  'has been Confirmed',
-  dispatched: 'has been Dispatched and is on its way',
-  delivered:  'has been Delivered',
-  collected:  'is marked as Collected',
-  cancelled:  'was Cancelled by the seller'
-};
-
-app.post('/api/notify/order', verifyToken, async (req, res) => {
-  if (!db) return res.json({ success: false });
-  const orderId = req.body && req.body.orderId;
-  if (typeof orderId !== 'string' || !/^[A-Za-z0-9]{10,40}$/.test(orderId)) return res.status(400).json({ error: 'Invalid order id' });
-  try {
-    const ref  = db.collection('orders').doc(orderId);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Order not found' });
-    const o   = snap.data();
-    const uid = req.user.uid;
-    const f   = o.fulfilmentStatus || 'placed';
-    const code = o.trackingCode || ('#' + orderId.slice(-8).toUpperCase());
-
-    let recipient, title;
-    if (uid === o.sellerId || uid === o.supplierId) {
-      if (f === 'placed') return res.json({ success: false, reason: 'nothing_to_announce' });
-      recipient = o.buyerId;
-      title = 'Order ' + code + ' update';
-    } else if (uid === o.buyerId && f === 'placed') {
-      recipient = o.sellerId;
-      title = 'New order ' + code;
-    } else {
-      return res.status(403).json({ error: 'Not your order' });
-    }
-    if (!recipient || recipient === uid) return res.json({ success: false, reason: 'no_recipient' });
-    if (o.notifiedStatus === f) return res.json({ success: true, duplicate: true });
-
-    await ref.update({ notifiedStatus: f }); // Admin SDK: not subject to client rules
-    const text = f === 'placed'
-      ? 'You have a new order. Open Orders to review it.'
-      : 'Your order ' + code + ' ' + ORDER_PUSH_TEXT[f] + '.';
-    await createNotification(recipient, 'order', title, text, 'order', orderId, '/marketplace.html?tab=orders');
-    res.json({ success: true });
-  } catch (e) {
-    res.json({ success: false, reason: e.message });
-  }
-});
-
 // ============================================================================
 // PAYMENTS (Paynow)
 // ============================================================================
@@ -641,7 +601,7 @@ app.post('/api/payment/initiate', verifyToken, async (req, res) => {
     const baseUrl    = (process.env.RENDER_EXTERNAL_URL || 'https://farmconnectzw.onrender.com').replace(/\/+$/, '');
     const isMobile   = ['ecocash', 'onemoney', 'innbucks'].includes(method);
     const amount_str = Number(amount).toFixed(2);
-    const returnurl  = baseUrl + '/marketplace.html?tab=orders';
+    const returnurl  = baseUrl + '/marketplace.html';
     const resulturl  = baseUrl + '/api/payment/callback';
     const authemail  = req.user.email || '';
     function paynowHash(values, key) {
@@ -699,14 +659,14 @@ app.post('/api/payment/callback', async (req, res) => {
         paynowReference: body.paynowreference || null, amount: body.amount || null,
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
-      // One payment can cover several orders (a cart with items from more than one seller is split into one
-      // order per seller, all sharing this reference), so update every order that carries it.
-      const snap = await db.collection('orders').where('reference', '==', reference).get();
-      await Promise.all(snap.docs.filter(d => d.data().status !== 'paid').map(d => d.ref.update({
-        status: paid ? 'paid' : 'payment_failed',
-        paynowReference: body.paynowreference || null,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      })));
+      const snap = await db.collection('orders').where('reference', '==', reference).limit(1).get();
+      if (!snap.empty && snap.docs[0].data().status !== 'paid') {
+        await snap.docs[0].ref.update({
+          status: paid ? 'paid' : 'payment_failed',
+          paynowReference: body.paynowreference || null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      }
     } catch (e) { console.error('Callback error:', e.message); }
   }
   res.send('OK');
