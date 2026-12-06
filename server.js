@@ -930,6 +930,7 @@ function readGrounding(cand) {
 }
 
 // Chat route — JSON (text only) or multipart (text + photos)
+
 app.post('/api/chat', verifyToken, chatLimiter, upload.any(), async (req, res) => {
   if (!GEMINI_API_KEY) return res.status(503).json({ error: 'AgroBot is not configured yet.' });
 
