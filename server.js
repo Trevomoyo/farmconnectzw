@@ -14,6 +14,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const { createClient } = require('@supabase/supabase-js');
 const multer = require('multer');
+const { lookupDistrict, parseCoords } = require('./lib/zw-districts');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -21,7 +22,7 @@ const PORT = process.env.PORT || 10000;
 
 // Serve the site's static files, but never the server's own source/config files.
 // NOTE: this stays before helmet on purpose — Helmet's CSP would block the pages' inline onclick handlers.
-const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|firebase\.json|firestore\.(rules|indexes\.json)|twa-config\.json|firebase-service-account\.json)$|^\/(functions|scripts|node_modules|\.github|\.git)(\/|$)|\.md$/i;
+const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|firebase\.json|firestore\.(rules|indexes\.json)|twa-config\.json|firebase-service-account\.json)$|^\/(functions|scripts|lib|node_modules|\.github|\.git)(\/|$)|\.md$/i;
 app.use((req, res, next) => {
   let p;
   try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(400).end(); }
@@ -168,7 +169,7 @@ async function _sendPush(userId, subscription, payload) {
 }
 
 // ── Helper: Create notification ──
-async function createNotification(userId, type, title, message, linkType, linkId = null) {
+async function createNotification(userId, type, title, message, linkType, linkId = null, url = '/notifications.html') {
   if (!db) return;
   try {
     await db.collection('notifications').add({
@@ -177,7 +178,7 @@ async function createNotification(userId, type, title, message, linkType, linkId
       linkType, linkId
     });
     const sub = await getPushSubscription(userId);
-    if (sub) await _sendPush(userId, sub, { title, body: message, url: '/notifications.html', tag: `notification-${type}` });
+    if (sub) await _sendPush(userId, sub, { title, body: message, url, tag: `notification-${type}` });
   } catch (error) {
     console.error('Failed to create notification:', error);
   }
@@ -420,14 +421,27 @@ app.get('/api/census/animal', verifyToken, async (req, res) => {
 app.get('/api/weather', async (req, res) => {
   const OWM_KEY = (process.env.OWM_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!OWM_KEY) return res.status(500).json({ error: 'OWM_KEY missing' });
-  const district = (req.query.district || 'Harare').trim() || 'Harare';
+  const district = String(req.query.district || 'Harare').trim().slice(0, 60) || 'Harare';
+
+  // Where to ask for the weather, best first:
+  //   1. the farmer's own saved GPS position (lat/lon sent by the page)
+  //   2. the district's town centre from our table (sign-up stores codes like "gokwe-north", and many
+  //      rural districts are not places OpenWeatherMap can find by name; that used to end in a 404)
+  //   3. a plain name search, as before
+  const own   = parseCoords(req.query.lat, req.query.lon);
+  const known = lookupDistrict(district);
+  const point = own || (known && { lat: known.lat, lon: known.lon });
+  const where = point
+    ? `lat=${point.lat}&lon=${point.lon}`
+    : `q=${encodeURIComponent(district)},ZW`;
   try {
     const [curRes, fcastRes] = await Promise.all([
-      fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(district)},ZW&units=metric&appid=${OWM_KEY}`),
-      fetch(`https://api.openweathermap.org/data/2.5/forecast?q=${encodeURIComponent(district)},ZW&units=metric&cnt=8&appid=${OWM_KEY}`)
+      fetch(`https://api.openweathermap.org/data/2.5/weather?${where}&units=metric&appid=${OWM_KEY}`),
+      fetch(`https://api.openweathermap.org/data/2.5/forecast?${where}&units=metric&cnt=8&appid=${OWM_KEY}`)
     ]);
     if (!curRes.ok) {
       const err = await curRes.json().catch(() => ({}));
+      if (curRes.status === 404) return res.status(404).json({ error: `No weather found for "${district}". Choose a nearby district in your profile.` });
       return res.status(curRes.status).json({ error: err.message || 'Weather fetch failed' });
     }
     const cur = await curRes.json();
@@ -442,7 +456,8 @@ app.get('/api/weather', async (req, res) => {
       }
     }
     res.json({
-      city: cur.name, temp: Math.round(cur.main.temp), feelsLike: Math.round(cur.main.feels_like),
+      // Show the district the farmer chose (OpenWeatherMap's nearest-station name can be a different town)
+      city: (known && known.name) || cur.name, temp: Math.round(cur.main.temp), feelsLike: Math.round(cur.main.feels_like),
       description: cur.weather[0].description, icon: cur.weather[0].icon,
       humidity: cur.main.humidity, windSpeed: Math.round(cur.wind.speed), clouds: cur.clouds.all,
       todayMin: Math.round(todayMin), todayMax: Math.round(todayMax)
@@ -581,6 +596,60 @@ app.post('/api/notify/message', verifyToken, async (req, res) => {
   }
 });
 
+// ── Order tracking notifications ──
+// The client only says WHICH order changed. Who gets told, and what they are told, is worked out here from the
+// order document itself, so nobody can use this endpoint to message arbitrary users or send arbitrary text.
+//   seller moved the order on  -> tell the buyer
+//   buyer just placed an order -> tell the seller
+// Each status is announced once per order (notifiedStatus), so repeated calls cannot spam anyone.
+const ORDER_PUSH_TEXT = {
+  placed:     'was placed',
+  pending:    'is now Pending: the seller is getting it ready',
+  confirmed:  'has been Confirmed',
+  dispatched: 'has been Dispatched and is on its way',
+  delivered:  'has been Delivered',
+  collected:  'is marked as Collected',
+  cancelled:  'was Cancelled by the seller'
+};
+
+app.post('/api/notify/order', verifyToken, async (req, res) => {
+  if (!db) return res.json({ success: false });
+  const orderId = req.body && req.body.orderId;
+  if (typeof orderId !== 'string' || !/^[A-Za-z0-9]{10,40}$/.test(orderId)) return res.status(400).json({ error: 'Invalid order id' });
+  try {
+    const ref  = db.collection('orders').doc(orderId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Order not found' });
+    const o   = snap.data();
+    const uid = req.user.uid;
+    const f   = o.fulfilmentStatus || 'placed';
+    const code = o.trackingCode || ('#' + orderId.slice(-8).toUpperCase());
+
+    let recipient, title;
+    if (uid === o.sellerId || uid === o.supplierId) {
+      if (f === 'placed') return res.json({ success: false, reason: 'nothing_to_announce' });
+      recipient = o.buyerId;
+      title = 'Order ' + code + ' update';
+    } else if (uid === o.buyerId && f === 'placed') {
+      recipient = o.sellerId;
+      title = 'New order ' + code;
+    } else {
+      return res.status(403).json({ error: 'Not your order' });
+    }
+    if (!recipient || recipient === uid) return res.json({ success: false, reason: 'no_recipient' });
+    if (o.notifiedStatus === f) return res.json({ success: true, duplicate: true });
+
+    await ref.update({ notifiedStatus: f }); // Admin SDK: not subject to client rules
+    const text = f === 'placed'
+      ? 'You have a new order. Open Orders to review it.'
+      : 'Your order ' + code + ' ' + ORDER_PUSH_TEXT[f] + '.';
+    await createNotification(recipient, 'order', title, text, 'order', orderId, '/marketplace.html?tab=orders');
+    res.json({ success: true });
+  } catch (e) {
+    res.json({ success: false, reason: e.message });
+  }
+});
+
 // ============================================================================
 // PAYMENTS (Paynow)
 // ============================================================================
@@ -601,7 +670,7 @@ app.post('/api/payment/initiate', verifyToken, async (req, res) => {
     const baseUrl    = (process.env.RENDER_EXTERNAL_URL || 'https://farmconnectzw.onrender.com').replace(/\/+$/, '');
     const isMobile   = ['ecocash', 'onemoney', 'innbucks'].includes(method);
     const amount_str = Number(amount).toFixed(2);
-    const returnurl  = baseUrl + '/marketplace.html';
+    const returnurl  = baseUrl + '/marketplace.html?tab=orders';
     const resulturl  = baseUrl + '/api/payment/callback';
     const authemail  = req.user.email || '';
     function paynowHash(values, key) {
@@ -659,14 +728,14 @@ app.post('/api/payment/callback', async (req, res) => {
         paynowReference: body.paynowreference || null, amount: body.amount || null,
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
-      const snap = await db.collection('orders').where('reference', '==', reference).limit(1).get();
-      if (!snap.empty && snap.docs[0].data().status !== 'paid') {
-        await snap.docs[0].ref.update({
-          status: paid ? 'paid' : 'payment_failed',
-          paynowReference: body.paynowreference || null,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
-      }
+      // One payment can cover several orders (a cart with items from more than one seller is split into one
+      // order per seller, all sharing this reference), so update every order that carries it.
+      const snap = await db.collection('orders').where('reference', '==', reference).get();
+      await Promise.all(snap.docs.filter(d => d.data().status !== 'paid').map(d => d.ref.update({
+        status: paid ? 'paid' : 'payment_failed',
+        paynowReference: body.paynowreference || null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      })));
     } catch (e) { console.error('Callback error:', e.message); }
   }
   res.send('OK');
@@ -930,7 +999,6 @@ function readGrounding(cand) {
 }
 
 // Chat route — JSON (text only) or multipart (text + photos)
-
 app.post('/api/chat', verifyToken, chatLimiter, upload.any(), async (req, res) => {
   if (!GEMINI_API_KEY) return res.status(503).json({ error: 'AgroBot is not configured yet.' });
 
