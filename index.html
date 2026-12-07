@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FarmConnectZW | Marketplace and farm tools for Zimbabwe</title>
+  <meta name="description" content="FarmConnectZW connects Zimbabwe's farmers, Agritex extension officers and input suppliers. Sell produce, keep livestock records, check guide prices and ask for advice.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="images/icon-192.png">
+  <link rel="apple-touch-icon" href="images/icon-192.png">
+  <meta name="theme-color" content="#2D5A27">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FarmConnectZW">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap">
+  <script src="js/icons.js"></script>
+  <style>
+    :root {
+      --ink: #1b2519; --ink-2: #485445; --paper: #f6f4ee; --surface: #ffffff; --line: #d8d5c8;
+      --green: #2D5A27; --green-dark: #1a3617; --green-tint: #e8f2e7; --gold: #D4A017;
+      --head: 'Outfit', system-ui, sans-serif; --body: 'DM Sans', system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    body { background: var(--paper); color: var(--ink); font: 17px/1.6 var(--body); }
+    a { color: var(--green); }
+    :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+    .skip { position: absolute; left: -999px; top: 8px; background: #fff; border: 2px solid var(--green); padding: 10px 14px; z-index: 30; }
+    .skip:focus { left: 12px; }
+
+    /* Buttons: solid or outlined, square-ish corners, 48px tall for thumbs */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px;
+      border: 1.5px solid var(--green); border-radius: 6px; background: transparent; color: var(--green);
+      font: 500 1rem var(--body); text-decoration: none; cursor: pointer; }
+    .btn:hover { background: var(--green-tint); }
+    .btn-solid { background: var(--green); color: #fff; }
+    .btn-solid:hover { background: var(--green-dark); border-color: var(--green-dark); }
+    .btn-small { min-height: 44px; padding: 0 16px; }
+    .text-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; background: none; border: 0;
+      color: var(--green); font: 500 1rem var(--body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+    /* Header */
+    .top { border-bottom: 1px solid var(--line); }
+    .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; }
+    .brand { display: flex; align-items: center; gap: 8px; font: 600 1.15rem var(--head); color: var(--green-dark); text-decoration: none; }
+    .brand .ic { font-size: 1.5rem; color: var(--green); }
+    .top-actions { display: flex; align-items: center; gap: 4px; }
+    .top-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px; color: var(--ink); font-weight: 500; text-decoration: none; }
+    .top-link:hover { background: var(--green-tint); }
+
+    /* Hero */
+    .hero { padding: 48px 0 44px; }
+    .hero h1 { font: 600 clamp(2rem, 6vw, 3.1rem)/1.14 var(--head); color: var(--green-dark); max-width: 17em; margin-bottom: 16px; text-wrap: balance; }
+    .lead { font-size: 1.15rem; color: var(--ink-2); max-width: 36em; margin-bottom: 28px; }
+    .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+    /* Role chooser */
+    .roles { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .roles .wrap { padding-top: 32px; padding-bottom: 36px; }
+    .roles h2, .features h2, .install h2 { font: 600 clamp(1.4rem, 4vw, 1.9rem)/1.2 var(--head); color: var(--green-dark); margin-bottom: 20px; }
+    .role-list { display: grid; gap: 28px; }
+    .role .ic { font-size: 1.6rem; color: var(--green); margin-bottom: 8px; }
+    .role h3 { font: 600 1.15rem var(--head); margin-bottom: 4px; }
+    .role p { color: var(--ink-2); font-size: .98rem; margin-bottom: 8px; }
+    .role a { font-weight: 500; display: inline-flex; align-items: center; min-height: 44px; }
+
+    /* Features */
+    .features { padding: 56px 0 24px; }
+    .feat-list { display: grid; gap: 28px 40px; grid-template-columns: 1fr; margin-top: 8px; }
+    .feat { border-top: 2px solid var(--green); padding-top: 14px; }
+    .feat .ic { font-size: 1.5rem; color: var(--green); margin-bottom: 8px; }
+    .feat h3 { font: 600 1.1rem var(--head); margin-bottom: 4px; }
+    .feat p { color: var(--ink-2); font-size: .98rem; }
+    .feat .fine { margin-top: 6px; font-size: .88rem; color: #5b6757; }
+
+    /* Install */
+    .install { margin-top: 48px; background: var(--green-dark); color: #eef5ec; }
+    .install .wrap { padding-top: 48px; padding-bottom: 52px; }
+    .install h2 { color: #fff; }
+    .install .lead { color: #cfe0cb; }
+    .steps { display: grid; gap: 16px; margin-bottom: 28px; }
+    .step { border-top: 1px solid rgba(255,255,255,.25); padding-top: 12px; }
+    .step strong { display: flex; align-items: center; gap: 8px; color: #fff; margin-bottom: 2px; }
+    .step span { color: #cfe0cb; font-size: .98rem; }
+    .install .btn { background: #fff; color: var(--green-dark); border-color: #fff; }
+    .install .btn:hover { background: var(--green-tint); }
+
+    footer { padding: 28px 0 36px; color: #5b6757; font-size: .9rem; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+    footer a { color: inherit; }
+
+    @media (min-width: 760px) {
+      body { font-size: 18px; }
+      .hero { padding: 72px 0 64px; }
+      .role-list { grid-template-columns: repeat(3, 1fr); gap: 40px; }
+      .feat-list { grid-template-columns: repeat(3, 1fr); }
+      .steps { grid-template-columns: repeat(3, 1fr); gap: 32px; }
+    }
+    @media (max-width: 380px) { .top-link { padding: 0 8px; } .btn-small { padding: 0 12px; } }
+
+    /* ---------- "See how it works" demo window ---------- */
+    /* ── Demo modal ── */
+    .demo-backdrop {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(5,12,4,.85);
+      
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .3s ease;
+    }
+    .demo-backdrop.open { opacity: 1; pointer-events: all; }
+
+    .demo-modal {
+      background: #0f2410;
+      border: 1px solid rgba(157,204,130,.2);
+      border-radius: 20px;
+      width: 100%; max-width: 860px;
+      max-height: 90vh;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      transform: scale(.94) translateY(16px);
+      transition: transform .2s ease;
+      position: relative;
+    }
+    .demo-backdrop.open .demo-modal { transform: scale(1) translateY(0); }
+
+    /* Progress bar across top */
+    .demo-progress-bar {
+      height: 3px; background: rgba(157,204,130,.1);
+      position: relative; flex-shrink: 0;
+    }
+    .demo-progress-fill {
+      height: 100%; background: #9dcc82;
+      transition: width .45s cubic-bezier(.4,0,.2,1);
+      border-radius: 0 3px 3px 0;
+    }
+
+    .demo-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 24px; border-bottom: 1px solid rgba(157,204,130,.1);
+      flex-shrink: 0;
+    }
+    .demo-step-label {
+      font-size: .72rem; letter-spacing: .08em; text-transform: uppercase;
+      color: #9dcc82; font-weight: 500;
+    }
+    .demo-close {
+      background: rgba(157,204,130,.1); border: 1px solid rgba(157,204,130,.2);
+      color: rgba(232,242,231,.6); width: 36px; height: 36px; border-radius: 6px;
+      cursor: pointer; font-size: 1.1rem; display: flex; align-items: center; justify-content: center;
+      transition: all .2s;
+    }
+    .demo-close:hover { background: rgba(157,204,130,.2); color: #f0f7ee; }
+
+    /* Main content area */
+    .demo-body {
+      display: flex; flex: 1; overflow: hidden; min-height: 0;
+    }
+
+    /* Left: step list */
+    .demo-steps-nav {
+      width: 220px; flex-shrink: 0;
+      border-right: 1px solid rgba(157,204,130,.1);
+      padding: 20px 0; overflow-y: auto;
+    }
+    .demo-nav-item {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 12px 20px; cursor: pointer;
+      transition: background .15s; border-left: 3px solid transparent;
+    }
+    .demo-nav-item:hover { background: rgba(157,204,130,.05); }
+    .demo-nav-item.active { background: rgba(157,204,130,.08); border-left-color: #9dcc82; }
+    .demo-nav-num {
+      width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+      background: rgba(157,204,130,.1); border: 1px solid rgba(157,204,130,.2);
+      color: #9dcc82; font-size: .72rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      margin-top: 1px;
+    }
+    .demo-nav-item.active .demo-nav-num { background: #9dcc82; color: #0f2410; border-color: #9dcc82; }
+    .demo-nav-item.done .demo-nav-num   { background: rgba(157,204,130,.3); color: #9dcc82; }
+    .demo-nav-title { font-size: .82rem; font-weight: 500; color: rgba(232,242,231,.7); line-height: 1.3; }
+    .demo-nav-item.active .demo-nav-title { color: #f0f7ee; }
+
+    /* Right: screen + copy */
+    .demo-content {
+      flex: 1; display: flex; flex-direction: column;
+      overflow: hidden; position: relative;
+    }
+    .demo-slide {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      opacity: 0; pointer-events: none;
+      transform: translateX(28px);
+      transition: opacity .35s ease, transform .35s ease;
+      overflow-y: auto;
+    }
+    .demo-slide.active {
+      opacity: 1; pointer-events: all;
+      transform: translateX(0);
+    }
+    .demo-slide.exit {
+      opacity: 0; transform: translateX(-28px);
+    }
+
+    .demo-screen {
+      flex-shrink: 0; margin: 20px 24px 0;
+      border-radius: 12px; overflow: hidden;
+      border: 1px solid rgba(157,204,130,.15);
+      background: #1a3617;
+      min-height: 280px; position: relative;
+    }
+
+    /* Fake app UI inside each screen */
+    .fake-navbar {
+      background: #2D5A27; padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .fake-nav-brand { color: #9dcc82; font-size: .8rem; font-weight: 700; font-family: 'Outfit', sans-serif; }
+    .fake-nav-links { display: flex; gap: 10px; }
+    .fake-nav-link  { color: rgba(255,255,255,.6); font-size: .68rem; padding: 3px 8px; border-radius: 4px; }
+    .fake-nav-link.active { background: rgba(255,255,255,.15); color: #fff; }
+
+    .fake-page { padding: 16px; }
+    .fake-h1 { font-family: 'Outfit', sans-serif; font-size: 1rem; color: #f0f7ee; margin-bottom: 4px; }
+    .fake-sub { font-size: .7rem; color: rgba(232,242,231,.45); margin-bottom: 14px; }
+
+    .fake-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .fake-stat  { background: rgba(255,255,255,.06); border: 1px solid rgba(157,204,130,.15); border-radius: 8px; padding: 10px; text-align: center; }
+    .fake-stat-val { font-size: .9rem; font-weight: 700; color: #9dcc82; font-family: 'Outfit', sans-serif; }
+    .fake-stat-lbl { font-size: .6rem; color: rgba(232,242,231,.4); margin-top: 2px; }
+
+    .fake-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .fake-btn { background: rgba(45,90,39,.4); border: 1px solid rgba(157,204,130,.2); border-radius: 8px; padding: 8px 4px; text-align: center; font-size: .62rem; color: rgba(232,242,231,.7); }
+    .fake-btn.accent { background: #3d7a35; border-color: #3d7a35; color: #fff; }
+    .fake-btn.gold   { background: rgba(212,160,23,.3); border-color: rgba(212,160,23,.4); color: #f5d789; }
+
+    /* Market prices screen */
+    .fake-price-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(157,204,130,.08); }
+    .fake-price-name { font-size: .75rem; color: rgba(232,242,231,.8); display: flex; align-items: center; gap: 6px; }
+    .fake-price-val  { font-size: .85rem; font-weight: 700; color: #f0f7ee; font-family: 'Outfit', sans-serif; }
+    .fake-trend { font-size: .65rem; padding: 2px 7px; border-radius: 10px; margin-left: 6px; }
+    .fake-trend.up   { background: rgba(46,204,113,.15); color: #2ecc71; }
+    .fake-trend.down { background: rgba(192,57,43,.15);  color: #e74c3c; }
+    .fake-trend.flat { background: rgba(157,204,130,.1); color: #9dcc82; }
+
+    /* Marketplace screen */
+    .fake-product-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .fake-product { background: rgba(255,255,255,.05); border: 1px solid rgba(157,204,130,.12); border-radius: 8px; overflow: hidden; }
+    .fake-product-img { height: 60px; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; background: rgba(45,90,39,.3); }
+    .fake-product-info { padding: 8px; }
+    .fake-product-name { font-size: .68rem; font-weight: 600; color: #f0f7ee; }
+    .fake-product-price { font-size: .75rem; color: #9dcc82; font-weight: 700; margin-top: 2px; }
+    .fake-product-loc  { font-size: .6rem; color: rgba(232,242,231,.4); margin-top: 1px; }
+
+    /* Messages screen */
+    .fake-msg-layout { display: grid; grid-template-columns: 90px 1fr; height: 230px; overflow: hidden; }
+    .fake-sidebar { border-right: 1px solid rgba(157,204,130,.1); padding: 8px 0; }
+    .fake-thread { padding: 8px 10px; font-size: .65rem; border-bottom: 1px solid rgba(157,204,130,.07); }
+    .fake-thread-name { color: rgba(232,242,231,.8); font-weight: 600; }
+    .fake-thread-prev { color: rgba(232,242,231,.4); margin-top: 1px; }
+    .fake-thread.active { background: rgba(157,204,130,.1); }
+    .fake-chat { display: flex; flex-direction: column; justify-content: flex-end; padding: 10px; gap: 6px; }
+    .fake-bubble { max-width: 80%; padding: 7px 10px; border-radius: 10px; font-size: .68rem; line-height: 1.4; }
+    .fake-bubble.recv { background: rgba(255,255,255,.1); color: rgba(232,242,231,.85); align-self: flex-start; border-bottom-left-radius: 3px; }
+    .fake-bubble.sent { background: #3d7a35; color: #f0f7ee; align-self: flex-end; border-bottom-right-radius: 3px; }
+    .fake-bubble-time { font-size: .55rem; color: rgba(232,242,231,.35); margin-top: 3px; text-align: right; }
+
+    /* Livestock screen */
+    .fake-animal-card { display: flex; align-items: center; gap: 10px; padding: 10px; background: rgba(255,255,255,.05); border: 1px solid rgba(157,204,130,.12); border-radius: 8px; margin-bottom: 8px; }
+    .fake-animal-icon { font-size: 1.5rem; width: 36px; text-align: center; }
+    .fake-animal-name { font-size: .75rem; font-weight: 600; color: #f0f7ee; }
+    .fake-animal-meta { font-size: .62rem; color: rgba(232,242,231,.45); margin-top: 2px; }
+    .fake-tag { font-size: .58rem; padding: 2px 7px; border-radius: 10px; }
+    .fake-tag.green  { background: rgba(46,204,113,.15); color: #2ecc71; }
+    .fake-tag.yellow { background: rgba(241,196,15,.15);  color: #f1c40f; }
+    .fake-gps-btn { margin-left: auto; background: rgba(157,204,130,.15); border: 1px solid rgba(157,204,130,.25); color: #9dcc82; padding: 4px 10px; border-radius: 6px; font-size: .6rem; cursor: pointer; white-space: nowrap; }
+
+    /* Animated typing cursor */
+    .fake-input-bar {
+      margin: 12px 16px; background: rgba(255,255,255,.08); border: 1px solid rgba(157,204,130,.2);
+      border-radius: 20px; padding: 8px 14px; font-size: .7rem; color: rgba(232,242,231,.5);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .cursor { width: 2px; height: 12px; background: #9dcc82; animation: blink 1s infinite; }
+
+    /* Slide copy */
+    .demo-copy { padding: 20px 24px 24px; flex-shrink: 0; }
+    .demo-copy-eyebrow { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #9dcc82; margin-bottom: 8px; }
+    .demo-copy-title { font-family: 'Outfit', sans-serif; font-size: 1.35rem; font-weight: 700; color: #f0f7ee; margin-bottom: 8px; line-height: 1.2; }
+    .demo-copy-desc  { font-size: .88rem; color: rgba(232,242,231,.55); line-height: 1.6; }
+
+    /* Bottom nav */
+    .demo-footer {
+      border-top: 1px solid rgba(157,204,130,.1);
+      padding: 14px 24px; display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .demo-dots { display: flex; gap: 6px; }
+    .demo-dot  { width: 7px; height: 7px; border-radius: 50%; background: rgba(157,204,130,.2); cursor: pointer; transition: background .2s; }
+    .demo-dot.active { background: #9dcc82; }
+    .demo-nav-btns { display: flex; gap: 8px; }
+    .demo-nav-btn {
+      padding: 9px 20px; border-radius: 30px; font-size: .82rem; font-weight: 500; cursor: pointer; transition: all .2s;
+      font-family: 'DM Sans', sans-serif;
+    }
+    .demo-btn-prev { background: transparent; border: 1px solid rgba(157,204,130,.2); color: rgba(232,242,231,.6); }
+    .demo-btn-prev:hover { border-color: rgba(157,204,130,.4); color: #f0f7ee; }
+    .demo-btn-next { background: #3d7a35; border: none; color: #f0f7ee; }
+    .demo-btn-next:hover { background: #4a9040; }
+    .demo-btn-signup { background: #9dcc82; border: none; color: #0f2410; font-weight: 700; }
+    .demo-btn-signup:hover { background: #b2d99a; }
+
+    /* ── Mobile ── */
+    @media (max-width: 600px) {
+      nav { padding: 18px 20px; }
+      .stat-item { padding: 16px 20px; border-right: none; border-bottom: 1px solid rgba(157,204,130,.12); width: 50%; }
+      .install-section { padding: 40px 24px; }
+      .demo-body { min-height: 520px; }
+      .demo-steps-nav { display: none; }
+      .demo-modal { border-radius: 16px; }
+      .fake-stats { grid-template-columns: repeat(2,1fr); }
+      .fake-actions { grid-template-columns: repeat(2,1fr); }
+      .fake-product-grid { grid-template-columns: repeat(2,1fr); }
+    }
+  
+    .demo-note { margin: 0 12px 0 auto; font-size: .75rem; color: rgba(232,242,231,.6); }
+    @media (max-width: 560px) { .demo-note { display: none; } }
+    
+  </style>
+</head>
+<body>
+
+<script>
+  (function () {
+    // Installed app: go straight to sign in
+    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) {
+      window.location.replace('login.html');
+      return;
+    }
+    // Already saw this page in this session: go straight to sign in
+    if (sessionStorage.getItem('fcz_seen_landing') === '1') {
+      window.location.replace('login.html');
+    }
+  })();
+</script>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><i class="ic" data-ic="wheat"></i> FarmConnectZW</a>
+    <div class="top-actions">
+      <a class="top-link" href="login.html" onclick="markSeen()">Sign in</a>
+      <a class="btn btn-solid btn-small" href="login.html?mode=register" onclick="markSeen()">Create account</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <h1>Sell your produce, track your animals and ask for advice</h1>
+      <p class="lead">FarmConnectZW connects farmers, Agritex extension officers and input suppliers across Zimbabwe. Use it in your phone's browser, or install it like an app.</p>
+      <div class="cta-row">
+        <a class="btn btn-solid" href="login.html?mode=register" onclick="markSeen()">Create an account</a>
+        <a class="btn" href="login.html" onclick="markSeen()">Sign in</a>
+        <button class="text-btn" type="button" onclick="openDemo()"><i class="ic" data-ic="play"></i> See how it works</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="roles" aria-labelledby="roles-h">
+    <div class="wrap">
+      <h2 id="roles-h">Who are you?</h2>
+      <div class="role-list">
+        <div class="role">
+          <i class="ic" data-ic="tractor"></i>
+          <h3>Farmer</h3>
+          <p>Sell your produce, keep farm and livestock records, and get help from extension officers.</p>
+          <a href="login.html?mode=register&amp;role=farmer" onclick="markSeen()">Register as a farmer</a>
+        </div>
+        <div class="role">
+          <i class="ic" data-ic="briefcase"></i>
+          <h3>Extension officer</h3>
+          <p>See the farms in your district, post alerts, and answer farmers' questions.</p>
+          <a href="login.html?mode=register&amp;role=extension_officer" onclick="markSeen()">Register as an officer</a>
+        </div>
+        <div class="role">
+          <i class="ic" data-ic="factory"></i>
+          <h3>Supplier</h3>
+          <p>List seed, fertiliser and equipment, manage orders, and reach farmers.</p>
+          <a href="login.html?mode=register&amp;role=supplier" onclick="markSeen()">Register as a supplier</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <h2 id="features-h">What you can do</h2>
+      <div class="feat-list">
+        <div class="feat">
+          <i class="ic" data-ic="shopping-cart"></i>
+          <h3>Marketplace</h3>
+          <p>List crops, livestock and produce for sale, and agree the price directly with the buyer.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="chart-column"></i>
+          <h3>Market prices</h3>
+          <p>See guide prices by commodity and district before you sell.</p>
+          <p class="fine">Guide prices only. Confirm with the buyer before you agree a sale.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="paw-print"></i>
+          <h3>Livestock records</h3>
+          <p>Register your animals, see where they are on a map, and keep health, vaccination and weight records.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="sprout"></i>
+          <h3>AgroBot</h3>
+          <p>Ask farming questions in English, Shona or Ndebele, or send a photo of a sick plant or animal.</p>
+          <p class="fine">Answers can be wrong. For a disease outbreak, contact Agritex or a vet.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="message-circle"></i>
+          <h3>Messages</h3>
+          <p>Talk to extension officers, buyers and suppliers. Send photos, voice notes and documents.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="cloud-sun"></i>
+          <h3>Weather</h3>
+          <p>Rainfall, temperature and humidity for your district, to help you plan planting and harvest.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="book-open"></i>
+          <h3>Knowledge hub</h3>
+          <p>Guides, disease alerts and seasonal advice from extension officers.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="map"></i>
+          <h3>Farm map</h3>
+          <p>See registered farmers and officers in your district on a map, and find help nearby.</p>
+        </div>
+        <div class="feat">
+          <i class="ic" data-ic="store"></i>
+          <h3>Input suppliers</h3>
+          <p>Find verified suppliers of seed, fertiliser, chemicals and equipment, and contact them directly.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" aria-labelledby="install-h">
+    <div class="wrap">
+      <h2 id="install-h">Install it on your phone</h2>
+      <p class="lead">Open this site in your browser and add it to your home screen. You do not need an app store. Pages you have opened before still load when your connection drops.</p>
+      <div class="steps">
+        <div class="step"><strong><i class="ic" data-ic="smartphone"></i> Android</strong><span>Tap the browser menu, then Add to Home screen.</span></div>
+        <div class="step"><strong><i class="ic" data-ic="smartphone"></i> iPhone</strong><span>Tap Share, then Add to Home Screen.</span></div>
+        <div class="step"><strong><i class="ic" data-ic="monitor"></i> Computer</strong><span>Click the install icon in the address bar.</span></div>
+      </div>
+      <a class="btn" href="login.html?mode=register" onclick="markSeen()">Create an account</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>&copy; 2026 FarmConnectZW. Zimbabwe.</p>
+    <p><a href="about.html">About</a> · <a href="login.html" onclick="markSeen()">Sign in</a></p>
+  </div>
+</footer>
+
+<div class="demo-backdrop" id="demoBackdrop" onclick="closeDemo(event)">
+  <div class="demo-modal" onclick="event.stopPropagation()">
+    <div class="demo-progress-bar">
+      <div class="demo-progress-fill" id="demoProgress"></div>
+    </div>
+
+    <div class="demo-header">
+      <div class="demo-step-label" id="demoEyebrow">Step 1 of 5</div>
+      <div class="demo-note">Example screens with sample data</div>
+      <button class="demo-close" onclick="closeDemo()"><i class="ic" data-ic="x"></i></button>
+    </div>
+
+    <div class="demo-body">
+      <div class="demo-steps-nav" id="demoNav">
+        <div class="demo-nav-item active" onclick="goToSlide(0)">
+          <div class="demo-nav-num">1</div>
+          <div class="demo-nav-title">Dashboard</div>
+        </div>
+        <div class="demo-nav-item" onclick="goToSlide(1)">
+          <div class="demo-nav-num">2</div>
+          <div class="demo-nav-title">Market Prices</div>
+        </div>
+        <div class="demo-nav-item" onclick="goToSlide(2)">
+          <div class="demo-nav-num">3</div>
+          <div class="demo-nav-title">Marketplace</div>
+        </div>
+        <div class="demo-nav-item" onclick="goToSlide(3)">
+          <div class="demo-nav-num">4</div>
+          <div class="demo-nav-title">Messages</div>
+        </div>
+        <div class="demo-nav-item" onclick="goToSlide(4)">
+          <div class="demo-nav-num">5</div>
+          <div class="demo-nav-title">Livestock</div>
+        </div>
+      </div>
+
+      <div class="demo-content" id="demoSlides">
+        
+        <div class="demo-slide active">
+          <div class="demo-screen">
+            <div class="fake-navbar">
+              <div class="fake-nav-brand"><i class="ic" data-ic="wheat"></i> FarmConnectZW</div>
+            </div>
+            <div class="fake-page">
+              <div class="fake-h1">Welcome, Tinashe</div>
+              <div class="fake-sub">Kwekwe District • Farmer</div>
+              <div class="fake-stats">
+                <div class="fake-stat"><div class="fake-stat-val">12</div><div class="fake-stat-lbl">Listings</div></div>
+                <div class="fake-stat"><div class="fake-stat-val">4</div><div class="fake-stat-lbl">Messages</div></div>
+                <div class="fake-stat"><div class="fake-stat-val">38</div><div class="fake-stat-lbl">Cattle</div></div>
+                <div class="fake-stat"><div class="fake-stat-val">2</div><div class="fake-stat-lbl">Alerts</div></div>
+              </div>
+              <div class="fake-actions">
+                <div class="fake-btn accent">+ New Sale</div>
+                <div class="fake-btn gold">Check Weather</div>
+                <div class="fake-btn">Log Animal</div>
+                <div class="fake-btn">Agri Guide</div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-copy">
+            <div class="demo-copy-eyebrow">Overview</div>
+            <div class="demo-copy-title">Your farm at a glance</div>
+            <div class="demo-copy-desc">Get a quick view of your active listings, unread messages from buyers, and local agricultural alerts from extension officers.</div>
+          </div>
+        </div>
+
+        <div class="demo-slide">
+          <div class="demo-screen">
+            <div class="fake-navbar">
+              <div class="fake-nav-brand"><i class="ic" data-ic="wheat"></i> Prices</div>
+              <div class="fake-nav-links"><span class="fake-nav-link active">Today</span></div>
+            </div>
+            <div class="fake-page">
+              <div class="fake-price-row">
+                <div class="fake-price-name">Maize (Ton)</div>
+                <div><span class="fake-price-val">$290.00</span><span class="fake-trend up">↑ $5</span></div>
+              </div>
+              <div class="fake-price-row">
+                <div class="fake-price-name">Soyabeans (Ton)</div>
+                <div><span class="fake-price-val">$480.00</span><span class="fake-trend down">↓ $10</span></div>
+              </div>
+              <div class="fake-price-row">
+                <div class="fake-price-name">Sugar Beans (Ton)</div>
+                <div><span class="fake-price-val">$1,200.00</span><span class="fake-trend flat">No change</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-copy">
+            <div class="demo-copy-eyebrow">Live Data</div>
+            <div class="demo-copy-title">Never sell blind again</div>
+            <div class="demo-copy-desc">Check the going rate for major commodities across Zimbabwe. Our data is updated daily by verified market monitors.</div>
+          </div>
+        </div>
+
+        <div class="demo-slide">
+          <div class="demo-screen">
+            <div class="fake-navbar">
+              <div class="fake-nav-brand"><i class="ic" data-ic="wheat"></i> Market</div>
+            </div>
+            <div class="fake-page">
+              <div class="fake-product-grid">
+                <div class="fake-product">
+                  <div class="fake-product-img">🍅</div>
+                  <div class="fake-product-info">
+                    <div class="fake-product-name">Tomatoes (Crate)</div>
+                    <div class="fake-product-price">$15.00</div>
+                    <div class="fake-product-loc"><i class="ic" data-ic="map-pin"></i> Gweru</div>
+                  </div>
+                </div>
+                <div class="fake-product">
+                  <div class="fake-product-img"><i class="ic" data-ic="leafy-green"></i></div>
+                  <div class="fake-product-info">
+                    <div class="fake-product-name">Cabbages (Head)</div>
+                    <div class="fake-product-price">$0.50</div>
+                    <div class="fake-product-loc"><i class="ic" data-ic="map-pin"></i> Mutare</div>
+                  </div>
+                </div>
+                <div class="fake-product">
+                  <div class="fake-product-img">🥔</div>
+                  <div class="fake-product-info">
+                    <div class="fake-product-name">Potatoes (15kg)</div>
+                    <div class="fake-product-price">$8.00</div>
+                    <div class="fake-product-loc"><i class="ic" data-ic="map-pin"></i> Harare</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-copy">
+            <div class="demo-copy-eyebrow">Commerce</div>
+            <div class="demo-copy-title">Direct farmer-to-buyer sales</div>
+            <div class="demo-copy-desc">Cut out the middleman. List your harvest or browse verified input suppliers to get the best deals on seeds and fertilizers.</div>
+          </div>
+        </div>
+
+        <div class="demo-slide">
+          <div class="demo-screen">
+            <div class="fake-msg-layout">
+              <div class="fake-sidebar">
+                <div class="fake-thread active">
+                  <div class="fake-thread-name">Agritex Officer</div>
+                  <div class="fake-thread-prev">Check the new...</div>
+                </div>
+                <div class="fake-thread">
+                  <div class="fake-thread-name">Buyer: John</div>
+                  <div class="fake-thread-prev">Are they ready?</div>
+                </div>
+              </div>
+              <div class="fake-chat">
+                <div class="fake-bubble recv">Hello! Make sure to vaccinate your herd before the rains.</div>
+                <div class="fake-bubble-time">10:14 AM</div>
+                <div class="fake-bubble sent">Thank you, I will buy the vaccines today.</div>
+                <div class="fake-bubble-time">10:18 AM</div>
+                <div class="fake-input-bar">Type a message... <span class="cursor"></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-copy">
+            <div class="demo-copy-eyebrow">Communication</div>
+            <div class="demo-copy-title">Instant support & negotiations</div>
+            <div class="demo-copy-desc">Chat directly with buyers to negotiate prices, or talk to local extension officers for agricultural advice.</div>
+          </div>
+        </div>
+
+        <div class="demo-slide">
+          <div class="demo-screen">
+            <div class="fake-navbar">
+              <div class="fake-nav-brand"><i class="ic" data-ic="wheat"></i> Livestock</div>
+            </div>
+            <div class="fake-page">
+              <div class="fake-animal-card">
+                <div class="fake-animal-icon">🐄</div>
+                <div>
+                  <div class="fake-animal-name">Brahman Bull (Tag: 042)</div>
+                  <div class="fake-animal-meta">Weight: 450kg • Health: Good</div>
+                  <div style="margin-top:4px;"><span class="fake-tag green">Vaccinated</span></div>
+                </div>
+                <button class="fake-gps-btn"><i class="ic" data-ic="map-pin"></i> GPS</button>
+              </div>
+              <div class="fake-animal-card">
+                <div class="fake-animal-icon">🐐</div>
+                <div>
+                  <div class="fake-animal-name">Boer Goat (Tag: 118)</div>
+                  <div class="fake-animal-meta">Weight: 45kg • Health: Fair</div>
+                  <div style="margin-top:4px;"><span class="fake-tag yellow">Checkup Due</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-copy">
+            <div class="demo-copy-eyebrow">Management</div>
+            <div class="demo-copy-title">Digital herd tracking</div>
+            <div class="demo-copy-desc">Keep digital records of your livestock. Track vaccinations, monitor weight gain, and use GPS tagging to prevent theft.</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="demo-footer">
+      <div class="demo-dots" id="demoDots">
+        </div>
+      <div class="demo-nav-btns">
+        <button class="demo-nav-btn demo-btn-prev" id="demoPrev" onclick="changeSlide(-1)">Back</button>
+        <button class="demo-nav-btn demo-btn-next" id="demoNext" onclick="changeSlide(1)">Next Step</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Remember that the visitor has seen this page, so later visits go straight to sign in
+  function markSeen() {
+    sessionStorage.setItem('fcz_seen_landing', '1');
+  }
+  window.markSeen = markSeen;
+  window.addEventListener('scroll', function onScroll() {
+    const scrolled = (window.scrollY + window.innerHeight) / document.documentElement.scrollHeight;
+    if (scrolled > 0.8) {
+      markSeen();
+      window.removeEventListener('scroll', onScroll);
+    }
+  }, { passive: true });
+
+  // PWA install prompt
+  let deferredPrompt;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPrompt = e;
+    // Optionally show a custom install nudge here
+  });
+
+  // ── Demo Modal Logic ──────────────────────────────────────────────────
+  let currentSlide = 0;
+  const slides = document.querySelectorAll('.demo-slide');
+  const navItems = document.querySelectorAll('.demo-nav-item');
+  const dotsContainer = document.getElementById('demoDots');
+  const progressBar = document.getElementById('demoProgress');
+  const eyebrow = document.getElementById('demoEyebrow');
+  const btnPrev = document.getElementById('demoPrev');
+  const btnNext = document.getElementById('demoNext');
+
+  // Initialize dots
+  slides.forEach((_, i) => {
+    const dot = document.createElement('div');
+    dot.className = 'demo-dot' + (i === 0 ? ' active' : '');
+    dot.onclick = () => goToSlide(i);
+    dotsContainer.appendChild(dot);
+  });
+  const dots = document.querySelectorAll('.demo-dot');
+
+  function openDemo() {
+    document.getElementById('demoBackdrop').classList.add('open');
+    document.body.style.overflow = 'hidden'; // Prevent background scrolling
+    goToSlide(0); // Always start at the beginning
+  }
+
+  function closeDemo(e) {
+    // If event is passed, ensure we clicked the backdrop or close button, not modal content
+    if (e && e.target !== e.currentTarget && !e.target.classList.contains('demo-close')) return;
+    document.getElementById('demoBackdrop').classList.remove('open');
+    document.body.style.overflow = ''; 
+  }
+
+  function changeSlide(direction) {
+    goToSlide(currentSlide + direction);
+  }
+
+  function goToSlide(index) {
+    if (index < 0 || index >= slides.length) {
+      if(index >= slides.length) window.location.href = 'login.html'; // Sign up on last "Next"
+      return; 
+    }
+
+    // Handle old slide exit animation
+    slides[currentSlide].classList.remove('active');
+    if (index > currentSlide) {
+      slides[currentSlide].classList.add('exit'); // Slide out to left
+    } else {
+      slides[currentSlide].classList.remove('exit'); // Reset for reverse
+    }
+
+    currentSlide = index;
+
+    // Update UI elements
+    slides.forEach((slide, i) => {
+      if (i === currentSlide) {
+        slide.classList.add('active');
+        slide.classList.remove('exit');
+      } else if (i > currentSlide) {
+        slide.classList.remove('active', 'exit');
+      }
+    });
+
+    navItems.forEach((nav, i) => {
+      nav.classList.toggle('active', i === currentSlide);
+      nav.classList.toggle('done', i < currentSlide);
+    });
+
+    dots.forEach((dot, i) => {
+      dot.classList.toggle('active', i === currentSlide);
+    });
+
+    // Update progress bar and text
+    const progressPercent = ((currentSlide + 1) / slides.length) * 100;
+    progressBar.style.width = `${progressPercent}%`;
+    eyebrow.textContent = `Step ${currentSlide + 1} of ${slides.length}`;
+
+    // Update buttons
+    btnPrev.style.display = currentSlide === 0 ? 'none' : 'block';
+    if (currentSlide === slides.length - 1) {
+      btnNext.textContent = 'Create Account';
+      btnNext.className = 'demo-nav-btn demo-btn-signup';
+      btnNext.onclick = () => { markSeen(); window.location.href = 'login.html'; };
+    } else {
+      btnNext.textContent = 'Next Step';
+      btnNext.className = 'demo-nav-btn demo-btn-next';
+      btnNext.onclick = () => changeSlide(1);
+    }
+  }
+</script>
+</body>
+</html>

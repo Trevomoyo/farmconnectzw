@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About | FarmConnectZW</title>
+  <meta name="description" content="FarmConnectZW is a Zimbabwean platform that connects farmers, Agritex extension officers and input suppliers. Built in Kwekwe by Trevor (Tech Gee), co-founder and CTO of ModernizeFlow.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="images/icon-192.png">
+  <link rel="apple-touch-icon" href="images/icon-192.png">
+  <meta name="theme-color" content="#2D5A27">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=DM+Sans:wght@400;500;700&display=swap">
+  <script src="js/icons.js"></script>
+  <style>
+    :root {
+      --ink: #1b2519; --ink-2: #485445; --paper: #f6f4ee; --surface: #ffffff; --line: #d8d5c8;
+      --green: #2D5A27; --green-dark: #1a3617; --green-tint: #e8f2e7; --gold: #D4A017;
+      --head: 'Outfit', system-ui, sans-serif; --body: 'DM Sans', system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    body { background: var(--paper); color: var(--ink); font: 17px/1.6 var(--body); }
+    a { color: var(--green); }
+    :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+    .skip { position: absolute; left: -999px; top: 8px; background: #fff; border: 2px solid var(--green); padding: 10px 14px; z-index: 30; }
+    .skip:focus { left: 12px; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px;
+      border: 1.5px solid var(--green); border-radius: 6px; background: transparent; color: var(--green);
+      font: 500 1rem var(--body); text-decoration: none; cursor: pointer; }
+    .btn:hover { background: var(--green-tint); }
+    .btn-solid { background: var(--green); color: #fff; }
+    .btn-solid:hover { background: var(--green-dark); border-color: var(--green-dark); }
+    .btn-small { min-height: 44px; padding: 0 16px; }
+
+    .top { border-bottom: 1px solid var(--line); }
+    .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; }
+    .brand { display: flex; align-items: center; gap: 8px; font: 600 1.15rem var(--head); color: var(--green-dark); text-decoration: none; }
+    .brand .ic { font-size: 1.5rem; color: var(--green); }
+    .top-actions { display: flex; align-items: center; gap: 4px; }
+    .top-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 6px; color: var(--ink); font-weight: 500; text-decoration: none; }
+    .top-link:hover { background: var(--green-tint); }
+
+    .hero { padding: 48px 0 40px; }
+    .eyebrow { font: 500 .9rem var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--green); margin-bottom: 12px; }
+    .hero h1 { font: 600 clamp(2rem, 6vw, 3.1rem)/1.14 var(--head); color: var(--green-dark); max-width: 17em; margin-bottom: 16px; text-wrap: balance; }
+    .lead { font-size: 1.15rem; color: var(--ink-2); max-width: 36em; }
+
+    section h2 { font: 600 clamp(1.4rem, 4vw, 1.9rem)/1.2 var(--head); color: var(--green-dark); margin-bottom: 20px; }
+    .block { padding: 44px 0; }
+    .block.alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .prose { max-width: 38em; color: var(--ink-2); }
+    .prose p + p { margin-top: 14px; }
+
+    .grid { display: grid; gap: 28px 40px; grid-template-columns: 1fr; margin-top: 8px; }
+    .item { border-top: 2px solid var(--green); padding-top: 14px; }
+    .item .ic { font-size: 1.5rem; color: var(--green); margin-bottom: 8px; }
+    .item h3 { font: 600 1.1rem var(--head); margin-bottom: 4px; }
+    .item p { color: var(--ink-2); font-size: .98rem; }
+
+    .founder { display: grid; gap: 24px; grid-template-columns: 1fr; align-items: start; }
+    .avatar { width: 112px; height: 112px; border-radius: 50%; background: var(--green-dark); color: #fff;
+      display: flex; align-items: center; justify-content: center; font: 600 2.4rem var(--head); letter-spacing: .02em; }
+    .founder h3 { font: 600 1.35rem var(--head); color: var(--green-dark); }
+    .role-line { color: var(--green); font-weight: 500; margin: 2px 0 14px; }
+    .facts { list-style: none; margin-top: 18px; display: grid; gap: 10px; max-width: 38em; }
+    .facts li { display: flex; gap: 10px; color: var(--ink-2); font-size: .98rem; }
+    .facts .ic { color: var(--green); font-size: 1.15rem; margin-top: 3px; }
+
+    .goals { list-style: none; display: grid; gap: 22px; max-width: 42em; counter-reset: goal; }
+    .goals li { position: relative; padding-left: 48px; counter-increment: goal; }
+    .goals li::before { content: counter(goal); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%;
+      background: var(--green-tint); color: var(--green-dark); font: 600 1rem var(--head); display: flex; align-items: center; justify-content: center; }
+    .goals strong { display: block; font: 600 1.08rem var(--head); color: var(--ink); margin-bottom: 2px; }
+    .goals span { color: var(--ink-2); font-size: .98rem; }
+
+    .honest { background: var(--green-tint); border-left: 4px solid var(--green); border-radius: 0 8px 8px 0; padding: 18px 20px; max-width: 42em; }
+    .honest ul { margin: 8px 0 0 20px; color: var(--ink-2); }
+    .honest li + li { margin-top: 8px; }
+
+    .join { background: var(--green-dark); color: #eef5ec; }
+    .join .wrap { padding-top: 48px; padding-bottom: 52px; }
+    .join h2 { color: #fff; }
+    .join p { color: #cfe0cb; max-width: 34em; margin-bottom: 24px; }
+    .join .btn { background: #fff; color: var(--green-dark); border-color: #fff; }
+    .join .btn:hover { background: var(--green-tint); }
+
+    footer { padding: 28px 0 36px; color: #5b6757; font-size: .9rem; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+    footer a { color: inherit; }
+
+    @media (min-width: 760px) {
+      body { font-size: 18px; }
+      .hero { padding: 72px 0 56px; }
+      .block { padding: 60px 0; }
+      .grid { grid-template-columns: repeat(3, 1fr); }
+      .founder { grid-template-columns: 140px 1fr; gap: 36px; }
+      .avatar { width: 128px; height: 128px; }
+    }
+    @media (max-width: 380px) { .top-link { padding: 0 8px; } .btn-small { padding: 0 12px; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><i class="ic" data-ic="wheat"></i> FarmConnectZW</a>
+    <div class="top-actions">
+      <a class="top-link" href="login.html">Sign in</a>
+      <a class="btn btn-solid btn-small" href="login.html?mode=register">Create account</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="about-h">
+    <div class="wrap">
+      <p class="eyebrow">About us</p>
+      <h1 id="about-h">Built in Kwekwe, for Zimbabwe’s farmers.</h1>
+      <p class="lead">FarmConnectZW brings farmers, Agritex extension officers and input suppliers together in one place, so selling produce, finding inputs and getting advice does not depend on who you happen to know.</p>
+    </div>
+  </section>
+
+  <section class="block alt" aria-labelledby="why-h">
+    <div class="wrap">
+      <h2 id="why-h">Why it exists</h2>
+      <div class="prose">
+        <p>Farming in Zimbabwe runs on relationships: a neighbour who knows a buyer, a supplier you trust, an officer who visits when they can. Those relationships are valuable, but they are scattered across phone calls, WhatsApp groups and word of mouth, and they are hard to reach from a village far from town.</p>
+        <p>FarmConnectZW puts them on one platform that works on a phone. A farmer can list produce, keep records of crops and livestock, and ask for farming help. A supplier can reach farmers directly. An extension officer can see the district they serve.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="who-h">
+    <div class="wrap">
+      <h2 id="who-h">Who it is for</h2>
+      <div class="grid">
+        <div class="item">
+          <i class="ic" data-ic="sprout"></i>
+          <h3>Farmers</h3>
+          <p>Sell produce, buy inputs, keep animal and crop records, and ask AgroBot questions in English, Shona or Ndebele.</p>
+        </div>
+        <div class="item">
+          <i class="ic" data-ic="store"></i>
+          <h3>Suppliers</h3>
+          <p>List seed, fertiliser, feed and equipment, apply for a verified badge, and talk to buyers directly.</p>
+        </div>
+        <div class="item">
+          <i class="ic" data-ic="users"></i>
+          <h3>Extension officers</h3>
+          <p>See the farmers and livestock in your district and share practical knowledge with the farmers you serve.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt" aria-labelledby="what-h">
+    <div class="wrap">
+      <h2 id="what-h">What you can do here</h2>
+      <div class="grid">
+        <div class="item"><i class="ic" data-ic="shopping-cart"></i><h3>Marketplace</h3><p>Buy and sell produce, livestock and farm inputs, with mobile money checkout.</p></div>
+        <div class="item"><i class="ic" data-ic="message-circle"></i><h3>Messaging</h3><p>Talk to buyers, sellers and officers without leaving the platform.</p></div>
+        <div class="item"><i class="ic" data-ic="paw-print"></i><h3>Farm records</h3><p>Keep track of livestock, health events, yields and expenses.</p></div>
+        <div class="item"><i class="ic" data-ic="sprout"></i><h3>AgroBot</h3><p>A farming assistant for crops, livestock, pests and soil. Send a photo of a sick plant or animal.</p></div>
+        <div class="item"><i class="ic" data-ic="map-pin"></i><h3>Map and alerts</h3><p>See farms and officers on a map and receive alerts from the platform team.</p></div>
+        <div class="item"><i class="ic" data-ic="book-open"></i><h3>Knowledge hub</h3><p>Practical articles on crops, animals and farm business.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="founder-h">
+    <div class="wrap">
+      <h2 id="founder-h">Who built it</h2>
+      <div class="founder">
+        <!-- To use a photo instead, replace the avatar div with: <img class="avatar" src="images/founder.jpg" alt="Trevor"> -->
+        <div class="avatar" aria-hidden="true">T</div>
+        <div>
+          <h3>Trevor</h3>
+          <p class="role-line">Founder and creator of FarmConnectZW · known online as Tech Gee</p>
+          <div class="prose">
+            <p>Trevor is an 18-year-old developer from Kwekwe. He designed and built FarmConnectZW himself: the marketplace, messaging, farm records, maps and AgroBot.</p>
+            <p>He is an A-Level student and a former head boy and quiz team captain at Mbizo High School, and plans to study cybersecurity at university. That matters here: farmers’ accounts and records should be as carefully protected as their crops.</p>
+          </div>
+          <ul class="facts">
+            <li><i class="ic" data-ic="briefcase"></i><span>Co-founder and CTO of <a href="https://modernizeflow.co.zw" rel="noopener">ModernizeFlow</a>, a startup that moves manual business systems online. FarmConnectZW is built under the ModernizeFlow framework.</span></li>
+            <li><i class="ic" data-ic="book-open"></i><span>Also building Akademi, an e-learning platform for the ZIMSEC O-Level and A-Level syllabuses.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt" aria-labelledby="goals-h">
+    <div class="wrap">
+      <h2 id="goals-h">Where we are heading</h2>
+      <ol class="goals">
+        <li><strong>Prices you can rely on</strong><span>Real market prices from trusted sources, so farmers can compare before they sell. Today the platform shows guide prices only.</span></li>
+        <li><strong>Help from an officer in a few taps</strong><span>Send a question or photo to an extension officer in your district and get an answer without a long trip.</span></li>
+        <li><strong>One simple record of the farm</strong><span>Crops, animals, health and costs in a single place that is easy to keep up to date.</span></li>
+        <li><strong>Every district, every language</strong><span>Start in Kwekwe and the Midlands, then reach farmers across Zimbabwe, in the languages they farm in.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="honest-h">
+    <div class="wrap">
+      <h2 id="honest-h">Good to know</h2>
+      <div class="honest">
+        <strong>We would rather be clear than impressive.</strong>
+        <ul>
+          <li>Prices shown on the platform are guide prices, not official market quotes. Confirm with the buyer or the market before you sell.</li>
+          <li>AgroBot can make mistakes. For a suspected animal disease outbreak, contact Veterinary Services or your Agritex officer straight away.</li>
+          <li>FarmConnectZW introduces buyers and sellers. Check goods and agree the terms before you pay.</li>
+        </ul>
+      </div>
+      <!-- Add a contact email or WhatsApp number here once you have one you want to publish -->
+    </div>
+  </section>
+
+  <section class="join" aria-labelledby="join-h">
+    <div class="wrap">
+      <h2 id="join-h">Join FarmConnectZW</h2>
+      <p>Create an account and tell us whether you are a farmer, a supplier or an extension officer.</p>
+      <a class="btn" href="login.html?mode=register">Create an account <i class="ic" data-ic="arrow-right"></i></a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>&copy; 2026 FarmConnectZW. Zimbabwe.</p>
+    <nav aria-label="Footer">
+      <a href="info.html?page=terms">Terms</a>
+      <a href="info.html?page=privacy">Privacy</a>
+      <a href="login.html">Sign in</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,1341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Marketplace — FarmConnectZW</title>
+  <link rel="stylesheet" href="css/styles.css?v=1777056114">
+  <link rel="manifest" href="manifest.json">
+<link rel="shortcut icon" href="/favicon.ico" />
+<link rel="apple-touch-icon" sizes="180x180" href="/images/icon-192.png" />
+<link rel="manifest" href="/site.webmanifest" />
+  <style>
+    /* ── Store Header ── */
+    .store-header {
+      background: linear-gradient(135deg, var(--green-dark), var(--green));
+      color: #fff;
+      padding: 20px var(--page-pad);
+      margin-bottom: 0;
+    }
+    .store-header h1 { color: #fff; font-size: 1.3rem; margin: 0; }
+    .store-header p  { color: rgba(255,255,255,.75); font-size: .85rem; margin-top: 2px; }
+
+    /* ── Search bar (sticky below header) ── */
+    .search-bar-wrap {
+      position: sticky;
+      top: var(--nav-h);
+      z-index: 50;
+      background: var(--surface);
+      padding: 10px var(--page-pad);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .search-bar-wrap input { flex: 1; }
+
+    /* ── Tab strip ── */
+    .tab-strip {
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 0 var(--page-pad);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      gap: 0;
+    }
+    .tab-strip::-webkit-scrollbar { display: none; }
+    .tab-pill {
+      padding: 10px 18px;
+      font-size: .85rem;
+      font-weight: 600;
+      color: var(--text-3);
+      background: none;
+      border: none;
+      cursor: pointer;
+      white-space: nowrap;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -1px;
+      transition: all .2s;
+    }
+    .tab-pill.active { color: var(--green); border-bottom-color: var(--green); }
+
+    /* ── Product grid ── */
+    .product-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      padding: 14px var(--page-pad);
+    }
+    @media(min-width: 600px)  { .product-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media(min-width: 900px)  { .product-grid { grid-template-columns: repeat(4, 1fr); } }
+    @media(min-width: 1200px) { .product-grid { grid-template-columns: repeat(5, 1fr); } }
+
+    .product-card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      cursor: pointer;
+      position: relative;
+      transition: transform .15s, box-shadow .15s;
+      display: flex;
+      flex-direction: column;
+      text-decoration: none;
+      color: inherit;
+    }
+    .product-card:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(0,0,0,.12); }
+
+    /* ── Card Action Layer ── */
+    .card-action-layer {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px 12px;
+      margin-top: auto;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .card-action-layer .btn { flex: 1; font-size: .75rem; padding: 8px 6px; }
+    .card-action-layer .btn-cart {
+      background: var(--green);
+      color: #fff;
+      border: none;
+      font-weight: 600;
+    }
+    .card-action-layer .btn-cart.bounce {
+      animation: cartBounce .4s ease;
+    }
+    @keyframes cartBounce {
+      0%, 100% { transform: scale(1); }
+      30% { transform: scale(1.15); }
+      50% { transform: scale(0.95); }
+      70% { transform: scale(1.05); }
+    }
+    .card-action-layer .btn-msg {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .card-action-layer .btn-msg:hover { border-color: var(--green); background: var(--green-muted); }
+
+    .product-img-wrap {
+      position: relative;
+      aspect-ratio: 1;
+      overflow: hidden;
+      background: var(--surface-2);
+    }
+    .product-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    .product-img-wrap .no-img {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 3rem;
+      background: linear-gradient(135deg, var(--green-muted), #fff);
+    }
+    .product-price-tag {
+      position: absolute;
+      bottom: 8px; left: 8px;
+      background: var(--green);
+      color: #fff;
+      font-family: var(--font-head);
+      font-weight: 700;
+      font-size: .88rem;
+      padding: 3px 10px;
+      border-radius: 20px;
+    }
+    .product-actions-overlay {
+      position: absolute;
+      top: 8px; right: 8px;
+      display: flex;
+      gap: 6px;
+    }
+    .icon-btn {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.92);
+      border: none;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      font-size: .9rem;
+      box-shadow: 0 1px 4px rgba(0,0,0,.15);
+      transition: background .15s;
+    }
+    .icon-btn:hover { background: #fff; }
+
+    .product-info { padding: 10px 12px 12px; }
+    .product-name { font-weight: 600; font-size: .92rem; margin-bottom: 2px; }
+    .product-seller-loc { font-size: .75rem; color: var(--text-3); display: flex; align-items: center; gap: 4px; }
+    .product-bottom { display: flex; gap: 6px; margin-top: 10px; }
+    .product-bottom .btn { flex: 1; font-size: .78rem; padding: 7px 8px; }
+
+    /* ── Cart FAB ── */
+    .cart-fab {
+      position: fixed;
+      bottom: 24px; right: 20px;
+      z-index: 300;
+      width: 54px; height: 54px;
+      border-radius: 50%;
+      background: var(--green);
+      color: #fff;
+      border: none;
+      font-size: 1.4rem;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(45,90,39,.4);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform .15s;
+    }
+    .cart-fab:hover { transform: scale(1.08); }
+    .cart-fab-badge {
+      position: absolute;
+      top: -4px; right: -4px;
+      background: var(--danger);
+      color: #fff;
+      border-radius: 50%;
+      width: 20px; height: 20px;
+      font-size: .7rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Cart drawer ── */
+    .cart-drawer {
+      position: fixed;
+      right: 0; top: 0; bottom: 0;
+      width: min(360px, 100vw);
+      background: var(--surface);
+      box-shadow: var(--shadow-lg);
+      z-index: 600;
+      display: flex; flex-direction: column;
+      transform: translateX(100%);
+      transition: transform .3s cubic-bezier(.4,0,.2,1);
+    }
+    .cart-drawer.open { transform: translateX(0); }
+    .cart-drawer-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .cart-drawer-body   { flex: 1; overflow-y: auto; padding: 12px; }
+    .cart-drawer-footer { padding: 16px; border-top: 1px solid var(--border); }
+    .cart-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .cart-item-img { width: 50px; height: 50px; border-radius: var(--radius-sm); object-fit: cover; background: var(--surface-2); flex-shrink: 0; display:flex;align-items:center;justify-content:center;font-size:1.5rem; overflow:hidden; }
+    .cart-item-img img { width:100%;height:100%;object-fit:cover; }
+    .cart-qty-ctrl { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+
+    /* ── Sell form image upload ── */
+    .img-upload-area {
+      border: 2px dashed var(--border-dark);
+      border-radius: var(--radius);
+      padding: 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .img-upload-area:hover { border-color: var(--green); background: var(--green-muted); }
+    .img-upload-area input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .img-upload-progress {
+      display: none; align-items: center; justify-content: center;
+      gap: 8px; font-size: .85rem; color: var(--text-3);
+    }
+    .img-upload-progress.show { display: flex; }
+    .img-upload-spin {
+      width: 16px; height: 16px;
+      border: 2px solid #ddd; border-top-color: var(--green);
+      border-radius: 50%; animation: spin .6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .img-preview-wrap { display: none; margin-top: 10px; position: relative; }
+    .img-preview-wrap img { width: 100%; max-height: 180px; object-fit: cover; border-radius: var(--radius); display: block; }
+    .img-preview-wrap .remove-img {
+      position: absolute; top: 6px; right: 6px;
+      background: rgba(0,0,0,.55); color: #fff;
+      border: none; border-radius: 50%;
+      width: 26px; height: 26px; font-size: .85rem;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Supplier / Delivery cards ── */
+    .supplier-card { display: flex; gap: 14px; align-items: center; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); margin-bottom: 10px; }
+    .sup-avatar { width: 48px; height: 48px; border-radius: 50%; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.1rem; flex-shrink: 0; }
+    .delivery-card { padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); margin-bottom: 10px; }
+
+    /* ── My listings tab ── */
+    .my-listing-item { display: flex; gap: 12px; align-items: center; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; }
+    .my-listing-img { width: 56px; height: 56px; border-radius: var(--radius-sm); object-fit: cover; background: var(--surface-2); flex-shrink: 0; display:flex;align-items:center;justify-content:center;font-size:1.6rem;overflow:hidden; }
+    .my-listing-img img { width:100%;height:100%;object-fit:cover; }
+
+    .sctn { padding: 14px var(--page-pad); }
+
+    /* ── Orders / tracking tab ── */
+    .tab-count { display:inline-block; min-width:18px; padding:0 6px; margin-left:4px; border-radius:20px; background:var(--green); color:#fff; font-size:.7rem; font-weight:700; line-height:18px; text-align:center; }
+    .order-find { position:relative; margin-bottom:14px; }
+    .order-find .ic { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--text-3); pointer-events:none; }
+    .order-find input { padding-left:38px; text-transform:uppercase; }
+    .order-section-title { font-family:var(--font-head); font-size:1rem; font-weight:800; color:var(--green-dark); margin:18px 0 10px; display:flex; align-items:center; gap:8px; }
+    .order-section-title:first-child { margin-top:0; }
+    .order-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:14px; margin-bottom:12px; }
+    .order-card.highlight { border-color:var(--green); box-shadow:0 0 0 3px var(--green-muted); animation:orderPulse 2.4s ease-out 1; }
+    @keyframes orderPulse { 0% { box-shadow:0 0 0 0 rgba(45,90,39,.45); } 100% { box-shadow:0 0 0 3px var(--green-muted); } }
+    .order-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px; }
+    .order-code { font-family:var(--font-head); font-weight:800; letter-spacing:.04em; font-size:1.02rem; color:var(--green-dark); }
+    .order-lines { background:var(--surface-2); border-radius:var(--radius-sm); padding:10px 12px; margin:10px 0; font-size:.9rem; }
+    .order-lines > div { display:flex; justify-content:space-between; gap:8px; padding:3px 0; }
+    .order-lines .order-line-total { border-top:1px solid var(--border); margin-top:6px; padding-top:8px; font-weight:700; }
+    .order-note { font-size:.86rem; color:var(--text-2); margin:8px 0 0; }
+    .order-warn { font-size:.82rem; color:var(--warning); background:var(--warning-light); border-radius:var(--radius-sm); padding:6px 10px; margin-top:8px; }
+    .order-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+
+    /* progress steps */
+    .track { display:flex; align-items:flex-start; margin:14px 0 4px; }
+    .track-step { flex:1; text-align:center; position:relative; min-width:0; }
+    .track-step::before { content:''; position:absolute; top:13px; left:-50%; width:100%; height:3px; background:var(--border); z-index:0; }
+    .track-step:first-child::before { display:none; }
+    .track-step.done::before, .track-step.now::before { background:var(--green); }
+    .track-dot { position:relative; z-index:1; width:28px; height:28px; border-radius:50%; margin:0 auto 4px; display:flex; align-items:center; justify-content:center; background:var(--surface); border:2px solid var(--border-dark); color:var(--text-3); font-size:.85rem; }
+    .track-step.done .track-dot { background:var(--green); border-color:var(--green); color:#fff; }
+    .track-step.now .track-dot  { background:#fff; border-color:var(--green); color:var(--green); box-shadow:0 0 0 4px var(--green-muted); }
+    .track-label { font-size:.72rem; font-weight:600; color:var(--text-3); line-height:1.2; }
+    .track-step.done .track-label, .track-step.now .track-label { color:var(--green-dark); }
+    .track-time { font-size:.64rem; color:var(--text-3); margin-top:1px; }
+    .track-cancelled { background:var(--danger-light); color:var(--danger); border-radius:var(--radius-sm); padding:8px 12px; font-size:.88rem; font-weight:600; margin:12px 0 4px; }
+  </style>
+<script src="js/icons.js"></script>
+</head>
+<body>
+
+<div id="offline-banner" class="offline-banner"><i class="ic" data-ic="wifi-off"></i> Offline</div>
+<nav class="navbar" id="navbar"></nav>
+
+<div class="store-header">
+  <div style="display:flex;justify-content:space-between;align-items:center;max-width:var(--page-max);margin:0 auto;">
+    <div>
+      <h1><i class="ic" data-ic="wheat"></i> FarmConnect Store</h1>
+      <p id="listing-count">Loading products…</p>
+    </div>
+    <button class="btn btn-accent btn-sm" id="sell-btn">+ Sell</button>
+  </div>
+</div>
+
+<div class="search-bar-wrap">
+  <input id="search-input" class="form-input" placeholder="Search products…">
+  <select id="district-filter" class="form-select" style="width:auto;max-width:130px;">
+    <option value="">All Areas</option>
+    <option>Harare</option><option>Bulawayo</option><option>Mutare</option>
+    <option>Gweru</option><option>Kwekwe</option><option>Chinhoyi</option>
+    <option>Masvingo</option><option>Bindura</option>
+  </select>
+</div>
+
+<div class="tab-strip">
+  <button class="tab-pill active" data-tab="products"><i class="ic" data-ic="wheat"></i> Products</button>
+  <button class="tab-pill" data-tab="agri-inputs"><i class="ic" data-ic="store"></i> Agri Inputs</button>
+  <button class="tab-pill" data-tab="suppliers"><i class="ic" data-ic="building-2"></i> Suppliers</button>
+  <button class="tab-pill" data-tab="delivery"><i class="ic" data-ic="truck"></i> Delivery</button>
+  <button class="tab-pill" data-tab="my-listings"><i class="ic" data-ic="clipboard-list"></i> My Listings</button>
+  <button class="tab-pill" data-tab="orders"><i class="ic" data-ic="package"></i> Orders <span class="tab-count hidden" id="orders-tab-count">0</span></button>
+</div>
+
+<div id="tab-products">
+  <div style="display:flex;gap:8px;overflow-x:auto;padding:12px var(--page-pad);scrollbar-width:none;border-bottom:1px solid var(--border);">
+    <button class="btn btn-sm btn-primary cat-chip" data-cat="">All</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="crops"><i class="ic" data-ic="wheat"></i> Crops</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="livestock">🐄 Livestock</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="poultry">🐔 Poultry</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="dairy"><i class="ic" data-ic="milk"></i> Dairy</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="vegetables"><i class="ic" data-ic="leafy-green"></i> Vegetables</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="fruit"><i class="ic" data-ic="apple"></i> Fruit</button>
+    <button class="btn btn-sm btn-ghost cat-chip" data-cat="other"><i class="ic" data-ic="package"></i> Other</button>
+  </div>
+  <div class="product-grid" id="products-grid">
+    <p class="text-gray" style="grid-column:1/-1;padding:20px;">Loading products…</p>
+  </div>
+</div>
+
+<div id="tab-agri-inputs" class="hidden">
+  <div style="display:flex;gap:8px;overflow-x:auto;padding:12px var(--page-pad);scrollbar-width:none;border-bottom:1px solid var(--border);">
+    <button class="btn btn-sm btn-primary sup-cat-chip" data-cat="">All</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="seeds"><i class="ic" data-ic="sprout"></i> Seeds</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="fertilizer"><i class="ic" data-ic="flask-conical"></i> Fertilizer</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="chemicals"><i class="ic" data-ic="microscope"></i> Chemicals</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="equipment"><i class="ic" data-ic="wrench"></i> Equipment</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="animal_feed"><i class="ic" data-ic="wheat"></i> Animal Feed</button>
+    <button class="btn btn-sm btn-ghost sup-cat-chip" data-cat="veterinary"><i class="ic" data-ic="stethoscope"></i> Veterinary</button>
+  </div>
+  <div class="product-grid" id="supplier-products-grid">
+    <p class="text-gray" style="grid-column:1/-1;padding:20px;">Loading supplier products…</p>
+  </div>
+</div>
+
+<div id="tab-suppliers" class="hidden sctn">
+  <p class="text-gray mb-16">Agricultural input suppliers registered on FarmConnect</p>
+  <div id="suppliers-list"><p class="text-gray">Loading…</p></div>
+</div>
+
+<div id="tab-delivery" class="hidden sctn">
+  <p class="text-gray mb-16">Delivery companies serving Zimbabwe's farming communities</p>
+  <div id="delivery-list"><p class="text-gray">Loading…</p></div>
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header"><h3 class="card-title">Register Delivery Company</h3></div>
+    <div style="display:grid;gap:12px;">
+      <input id="del-name"  class="form-input" placeholder="Company Name *">
+      <input id="del-phone" class="form-input" type="tel" placeholder="Contact number *">
+      <input id="del-areas" class="form-input" placeholder="Coverage areas (e.g. Harare, Kwekwe)">
+      <input id="del-rate"  class="form-input" type="number" placeholder="Starting rate (ZiG per trip)">
+      <textarea id="del-desc" class="form-textarea" rows="2" placeholder="Vehicle type, what you deliver, etc."></textarea>
+      <button id="register-delivery-btn" class="btn btn-primary">Register Company</button>
+    </div>
+  </div>
+</div>
+
+<div id="tab-my-listings" class="hidden sctn">
+  <div id="my-listings-list"><p class="text-gray">Loading your listings…</p></div>
+</div>
+
+<div id="tab-orders" class="hidden sctn" style="padding-bottom:100px;">
+  <div class="order-find">
+    <i class="ic" data-ic="search"></i>
+    <input id="order-code-search" class="form-input" placeholder="Find an order by tracking code (e.g. FC-7K2M-9Q4X)" autocomplete="off" autocapitalize="characters">
+  </div>
+  <div id="orders-list"><p class="text-gray">Loading your orders…</p></div>
+</div>
+
+<button class="cart-fab" id="cart-fab">
+  <i class="ic" data-ic="shopping-cart"></i>
+  <span class="cart-fab-badge hidden" id="cart-badge">0</span>
+</button>
+
+<div id="cart-drawer" class="cart-drawer">
+  <div class="cart-drawer-header">
+    <h3><i class="ic" data-ic="shopping-bag"></i> Cart</h3>
+    <button class="modal-close" onclick="closeCart()"><i class="ic" data-ic="x"></i></button>
+  </div>
+  <div class="cart-drawer-body" id="cart-body">
+    <div class="empty-state"><div class="icon"><i class="ic" data-ic="shopping-cart"></i></div><p>Your cart is empty</p></div>
+  </div>
+  <div class="cart-drawer-footer">
+    <div style="font-family:var(--font-head);font-size:1.2rem;font-weight:800;color:var(--green-dark);margin-bottom:10px;" id="cart-total">Total: ZiG 0</div>
+    <select id="delivery-select" class="form-select mb-16">
+      <option value="">Self-collect (no delivery)</option>
+    </select>
+    <button class="btn btn-primary btn-full" id="checkout-btn">Proceed to Checkout</button>
+  </div>
+</div>
+<div id="cart-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:599;" onclick="closeCart()"></div>
+
+<div class="modal-bg" id="sell-modal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header">
+      <h3>List a Product for Sale</h3>
+      <button class="modal-close" onclick="FCZ.closeModal('sell-modal')"><i class="ic" data-ic="x"></i></button>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Product Photo <span class="text-gray">(optional)</span></label>
+      <div class="img-upload-area" id="upload-area">
+        <input type="file" id="s-image" accept="image/*">
+        <div id="upload-placeholder">
+          <div style="font-size:2rem;margin-bottom:6px;"><i class="ic" data-ic="camera"></i></div>
+          <p class="text-sm text-gray">Tap to upload a photo</p>
+          <p class="text-xs text-gray">JPG, PNG — max 2MB</p>
+        </div>
+        <div class="img-upload-progress" id="upload-progress">
+          <div class="img-upload-spin"></div>
+          <span>Uploading…</span>
+        </div>
+      </div>
+      <div class="img-preview-wrap" id="img-preview-wrap">
+        <img id="img-preview" src="" alt="Preview">
+        <button class="remove-img" onclick="clearSellImage()" title="Remove"><i class="ic" data-ic="x"></i></button>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Product Name *</label>
+      <input id="s-name" class="form-input" placeholder="e.g. Maize, Tomatoes, Broilers">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Category</label>
+      <select id="s-category" class="form-select">
+        <option value="crops">Crops</option>
+        <option value="livestock">🐄 Livestock</option>
+        <option value="poultry">🐔 Poultry</option>
+        <option value="dairy">Dairy</option>
+        <option value="vegetables">Vegetables</option>
+        <option value="fruit">Fruit</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group">
+        <label class="form-label">Price (ZiG) *</label>
+        <input id="s-price" class="form-input" type="number" min="0" step="0.01" placeholder="0.00">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unit *</label>
+        <input id="s-unit" class="form-input" placeholder="per kg / per head">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Quantity Available</label>
+      <input id="s-qty" class="form-input" placeholder="e.g. 50 kg, 10 buckets">
+    </div>
+    <div class="form-group">
+      <label class="form-label"><i class="ic" data-ic="map-pin"></i> Address / Location</label>
+      <input id="s-address" class="form-input" placeholder="e.g. Sunshine Mall, Kwekwe or Farm A5, Bindura">
+    </div>
+    <div class="form-group">
+      <label class="form-label">WhatsApp Number <span class="text-gray">(optional)</span></label>
+      <input id="s-whatsapp" class="form-input" type="tel" placeholder="e.g. 0771234567">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description</label>
+      <textarea id="s-desc" class="form-textarea" rows="2" placeholder="Extra details about quality, variety, etc."></textarea>
+    </div>
+    <div style="display:flex;gap:12px;">
+      <button class="btn btn-primary" id="post-listing-btn">Post Listing</button>
+      <button class="btn btn-outline" onclick="FCZ.closeModal('sell-modal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="product-modal">
+  <div class="modal" style="max-width:440px;padding:0;overflow:hidden;">
+    <div id="pm-img-wrap" style="position:relative;background:var(--surface-2);aspect-ratio:1;max-height:260px;overflow:hidden;display:flex;align-items:center;justify-content:center;">
+      <span id="pm-emoji" style="font-size:5rem;"></span>
+      <img id="pm-img" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;" alt="">
+    </div>
+    <div style="padding:20px;">
+      <div class="modal-header" style="margin-bottom:12px;">
+        <h3 id="pm-title"></h3>
+        <button class="modal-close" onclick="FCZ.closeModal('product-modal')"><i class="ic" data-ic="x"></i></button>
+      </div>
+      <div id="pm-body"></div>
+      <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="pm-cart"><i class="ic" data-ic="shopping-bag"></i> Add to Cart</button>
+        <button class="btn btn-outline" id="pm-msg"><i class="ic" data-ic="message-circle"></i> Message</button>
+        <button class="btn btn-ghost" id="pm-wa" style="display:none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.107.547 4.083 1.502 5.8L0 24l6.388-1.676A11.944 11.944 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.85 0-3.585-.5-5.082-1.373l-.364-.217-3.776.99.99-3.683-.237-.381A9.948 9.948 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+          WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="checkout-modal">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-header">
+      <h3>Checkout</h3>
+      <button class="modal-close" onclick="FCZ.closeModal('checkout-modal')"><i class="ic" data-ic="x"></i></button>
+    </div>
+    <div id="checkout-summary" class="mb-16"></div>
+    <div class="form-group">
+      <label class="form-label">Phone Number</label>
+      <input id="pay-phone" class="form-input" type="tel" placeholder="07X XXX XXXX">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Payment Method</label>
+      <select id="pay-method" class="form-select">
+        <option value="ecocash">EcoCash</option>
+        <option value="onemoney">OneMoney</option>
+        <option value="innbucks">InnBucks</option>
+        <option value="cash">Cash on Collection / Delivery</option>
+      </select>
+    </div>
+    <p class="text-sm text-gray mb-16" id="pay-note">You will receive an EcoCash prompt on your phone.</p>
+    <div style="display:flex;gap:10px;">
+      <button class="btn btn-primary" id="pay-btn">Pay Now</button>
+      <button class="btn btn-outline" onclick="FCZ.closeModal('checkout-modal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container"></div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="js/core.js?v=1777056114"></script>
+<script src="js/badge.js"></script>
+<script src="js/navbar.js?v=1777056114"></script>
+<script src="js/orders.js"></script>
+<script src="js/agrobot.js" defer></script>
+<script>
+const CAT_ICON = { crops:'<i class="ic" data-ic="wheat"></i>', livestock:'🐄', poultry:'🐔', dairy:'<i class="ic" data-ic="milk"></i>', vegetables:'<i class="ic" data-ic="leafy-green"></i>', fruit:'<i class="ic" data-ic="apple"></i>', other:'<i class="ic" data-ic="package"></i>' };
+const SUP_CAT_ICON = { seeds:'<i class="ic" data-ic="sprout"></i>', fertilizer:'<i class="ic" data-ic="flask-conical"></i>', chemicals:'<i class="ic" data-ic="microscope"></i>', equipment:'<i class="ic" data-ic="wrench"></i>', animal_feed:'<i class="ic" data-ic="wheat"></i>', veterinary:'<i class="ic" data-ic="stethoscope"></i>', other:'<i class="ic" data-ic="package"></i>' };
+
+// ── Cart ──────────────────────────────────────────────────────────────────────
+let cart               = JSON.parse(localStorage.getItem('fcz_cart') || '[]');
+let allListings        = [];
+let allSupplierProducts = [];
+let activeCategory     = '';
+let activeSupCategory  = '';
+let currentListing     = null;
+// Holds the already-uploaded URL for the sell modal — avoids double upload on submit
+let sellImageUrl       = '';
+
+function saveCart()  { localStorage.setItem('fcz_cart', JSON.stringify(cart)); }
+function cartTotal() { return cart.reduce((n, i) => n + parseFloat(i.price || 0) * (i.qty || 1), 0); }
+
+function updateBadge() {
+  const n = cart.reduce((s, i) => s + (i.qty || 1), 0);
+  const b = document.getElementById('cart-badge');
+  b.textContent = n;
+  b.classList.toggle('hidden', n === 0);
+}
+
+function addToCart(listing) {
+  const ex = cart.find(i => i.id === listing.id);
+  if (ex) ex.qty++; else cart.push({ ...listing, qty: 1, price: parseFloat(listing.price || 0) });
+  saveCart(); updateBadge();
+  FCZ.showToast(listing.name + ' added to cart', 'success');
+}
+
+function renderCart() {
+  const body = document.getElementById('cart-body');
+  if (!cart.length) {
+    body.innerHTML = '<div class="empty-state"><div class="icon"><i class="ic" data-ic="shopping-cart"></i></div><p>Your cart is empty</p></div>';
+    document.getElementById('cart-total').textContent = 'Total: ZiG 0';
+    return;
+  }
+  body.innerHTML = cart.map((item, i) => {
+    const thumb = item.imageUrl
+      ? '<img src="' + FCZ.esc(item.imageUrl) + '" alt="Product photo" style="width:100%;height:100%;object-fit:cover;">'
+      : (CAT_ICON[item.category] || '<i class="ic" data-ic="package"></i>');
+    return '<div class="cart-item">' +
+      '<div class="cart-item-img">' + thumb + '</div>' +
+      '<div style="flex:1;">' +
+        '<strong>' + FCZ.esc(item.name) + '</strong>' +
+        '<p class="text-sm text-gray">ZiG ' + parseFloat(item.price || 0).toLocaleString() + ' ' + FCZ.esc(item.unit || '') + '</p>' +
+        '<p class="text-sm text-gray">' + FCZ.esc(item.sellerName || '') + FCZ_BADGE.forUid(item.sellerId) + '</p>' +
+        '<div class="cart-qty-ctrl">' +
+          '<button class="btn btn-sm btn-ghost" onclick="changeQty(' + i + ',-1)">−</button>' +
+          '<span>' + (item.qty || 1) + '</span>' +
+          '<button class="btn btn-sm btn-ghost" onclick="changeQty(' + i + ',1)">+</button>' +
+          '<button class="btn btn-sm btn-danger" style="margin-left:6px;" onclick="removeItem(' + i + ')"><i class="ic" data-ic="x"></i></button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+  document.getElementById('cart-total').textContent = 'Total: ZiG ' + cartTotal().toLocaleString();
+}
+
+window.changeQty  = (i, d) => { cart[i].qty = Math.max(1, (cart[i].qty || 1) + d); saveCart(); updateBadge(); renderCart(); };
+window.removeItem = (i)    => { cart.splice(i, 1); saveCart(); updateBadge(); renderCart(); };
+
+function openCart()  { document.getElementById('cart-drawer').classList.add('open'); document.getElementById('cart-overlay').style.display = 'block'; renderCart(); }
+function closeCart() { document.getElementById('cart-drawer').classList.remove('open'); document.getElementById('cart-overlay').style.display = 'none'; }
+document.getElementById('cart-fab').onclick = openCart;
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function showTab(name) {
+  ['products','agri-inputs','suppliers','delivery','my-listings','orders'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  document.querySelectorAll('.tab-pill').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  if (name === 'my-listings') loadMyListings();
+  if (name === 'orders')      loadOrders();
+  if (name === 'suppliers')   loadSuppliers();
+  if (name === 'delivery')    loadDelivery();
+  if (name === 'agri-inputs') loadSupplierProducts();
+}
+document.querySelectorAll('.tab-pill').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// ── Supplier product category chips ──────────────────────────────────────────
+document.querySelectorAll('.sup-cat-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.sup-cat-chip').forEach(b => { b.classList.remove('btn-primary'); b.classList.add('btn-ghost'); });
+    btn.classList.add('btn-primary'); btn.classList.remove('btn-ghost');
+    activeSupCategory = btn.dataset.cat;
+    renderSupplierProducts();
+  });
+});
+
+// ── Render supplier products ──────────────────────────────────────────────────
+// Verified badge comes from FCZ_BADGE (driven by the user doc: role / verified), NOT from
+// a per-product field — so suppliers can never self-badge.
+function renderSupplierProducts() {
+  const grid = document.getElementById('supplier-products-grid');
+  let filtered = allSupplierProducts;
+  if (activeSupCategory) filtered = filtered.filter(p => p.category === activeSupCategory);
+  if (!filtered.length) {
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="icon"><i class="ic" data-ic="store"></i></div><p>No products found</p></div>';
+    return;
+  }
+  grid.innerHTML = filtered.map(p => {
+    const isVerified = FCZ_BADGE.isTrusted(p.supplierId);
+    const badge = FCZ_BADGE.forUid(p.supplierId);   // grey for verified suppliers, blue for admins and officers, gold for the founder
+    const imgHtml = p.imageUrl
+      ? '<img src="' + FCZ.esc(p.imageUrl) + '" style="width:100%;height:100%;object-fit:cover;" loading="lazy" alt="' + FCZ.esc(p.name) + '">'
+      : '<div class="no-img">' + (SUP_CAT_ICON[p.category] || '<i class="ic" data-ic="package"></i>') + '</div>';
+    const supplierName = p.supplierName || 'Supplier';
+    return '<a href="javascript:void(0)" class="product-card" onclick="openSupplierProduct(\'' + p.id + '\')">' +
+      '<div class="product-img-wrap" style="flex-shrink:0;">' +
+        imgHtml +
+        '<div class="product-price-tag">ZiG ' + parseFloat(p.price || 0).toLocaleString() + ' / ' + FCZ.esc(p.unit || 'unit') + '</div>' +
+      '</div>' +
+      '<div class="product-info" style="flex:1;display:flex;flex-direction:column;">' +
+        '<div class="product-name">' + FCZ.esc(p.name) + '</div>' +
+        '<div class="product-seller-loc">' +
+          (isVerified ? '<span style="font-weight:600;">' + FCZ.esc(supplierName) + badge + '</span>' : '<i class="ic" data-ic="store"></i> ' + FCZ.esc(supplierName)) +
+          (p.location ? ' <span style="color:var(--border-dark)">·</span> <i class="ic" data-ic="map-pin"></i> ' + p.location : '') +
+        '</div>' +
+        (p.description ? '<div class="text-sm text-gray" style="margin-top:4px;font-size:.75rem;flex:1;">' + p.description.slice(0, 60) + (p.description.length > 60 ? '…' : '') + '</div>' : '') +
+        '<div class="card-action-layer">' +
+          '<button class="btn btn-cart" onclick="event.preventDefault(); event.stopPropagation(); addToCartSupplier(\'' + p.id + '\')"><i class="ic" data-ic="shopping-cart"></i> Add</button>' +
+          (p.supplierPhone
+            ? '<button class="btn btn-msg" onclick="event.preventDefault(); event.stopPropagation(); openWASupplier(\'' + p.supplierPhone + '\',\'' + encodeURIComponent(p.name) + '\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/></svg> Chat</button>'
+            : '<button class="btn btn-msg" onclick="event.preventDefault(); event.stopPropagation(); msgSupplier(\'' + p.supplierId + '\')"><i class="ic" data-ic="message-circle"></i> Msg</button>'
+          ) +
+        '</div>' +
+      '</div>' +
+    '</a>';
+  }).join('');
+}
+
+// ── Add to Cart with Bounce Animation ───────────────────────────────────────
+window.addToCartSupplier = (productId) => {
+  const p = allSupplierProducts.find(x => x.id === productId);
+  if (!p) return;
+  const ex = cart.find(i => i.id === productId);
+  if (ex) ex.qty++; else cart.push({ id: p.id, name: p.name, price: parseFloat(p.price || 0), unit: p.unit || '', category: p.category || 'other', sellerName: p.supplierName || '', sellerId: p.supplierId, imageUrl: p.imageUrl || '', qty: 1 });
+  saveCart(); updateBadge();
+  // Trigger bounce animation
+  const btn = event.target.closest('.btn-cart');
+  if (btn) { btn.classList.add('bounce'); setTimeout(() => btn.classList.remove('bounce'), 400); }
+  FCZ.showToast(p.name + ' added to cart', 'success');
+};
+
+window.openWASupplier = (num, productName) => {
+  const msg = 'Hi, I\'m interested in your ' + decodeURIComponent(productName) + ' on FarmConnectZW';
+  window.open('https://wa.me/263' + num.replace(/^0/, '').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg), '_blank');
+};
+
+window.msgSupplier = (id) => { window.location.href = 'messages.html?to=' + id; };
+
+window.openSupplierProduct = (id) => { openProduct(id); };
+
+window.loadSupplierProducts = async () => {
+  const grid = document.getElementById('supplier-products-grid');
+  try {
+    const snap = await FCZ.DB.collection('supplier_products').where('status', '==', 'active').limit(60).get();
+    allSupplierProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderSupplierProducts();
+  } catch(e) {
+    grid.innerHTML = '<p class="text-gray" style="grid-column:1/-1;padding:20px;">Could not load supplier products.</p>';
+  }
+};
+
+// ── Product category chips ────────────────────────────────────────────────────
+document.querySelectorAll('.cat-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.cat-chip').forEach(b => { b.classList.remove('btn-primary'); b.classList.add('btn-ghost'); });
+    btn.classList.add('btn-primary'); btn.classList.remove('btn-ghost');
+    activeCategory = btn.dataset.cat;
+    applyFilters();
+  });
+});
+
+// ── Filters ───────────────────────────────────────────────────────────────────
+function applyFilters() {
+  const q    = document.getElementById('search-input').value.trim().toLowerCase();
+  const dist = document.getElementById('district-filter').value;
+  let filtered = allListings.filter(l => l.active !== false);
+  if (q)              filtered = filtered.filter(l => (l.name || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q));
+  if (activeCategory) filtered = filtered.filter(l => l.category === activeCategory);
+  if (dist)           filtered = filtered.filter(l => l.sellerDistrict === dist);
+  renderProducts(filtered);
+}
+['search-input','district-filter'].forEach(id => {
+  document.getElementById(id).addEventListener('input',  applyFilters);
+  document.getElementById(id).addEventListener('change', applyFilters);
+});
+
+// ── Render farmer products ────────────────────────────────────────────────────
+function renderProducts(listings) {
+  const grid = document.getElementById('products-grid');
+  document.getElementById('listing-count').textContent = listings.length + ' products from local farmers';
+  if (!listings.length) {
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="icon"><i class="ic" data-ic="wheat"></i></div><p>No products found</p></div>';
+    return;
+  }
+  grid.innerHTML = listings.map(l => {
+    const imgHtml = l.imageUrl
+      ? '<img src="' + FCZ.esc(l.imageUrl) + '" style="width:100%;height:100%;object-fit:cover;" loading="lazy" alt="' + FCZ.esc(l.name) + '">'
+      : '<div class="no-img">' + (CAT_ICON[l.category] || '<i class="ic" data-ic="package"></i>') + '</div>';
+    return '<a href="javascript:void(0)" class="product-card" onclick="openProduct(\'' + l.id + '\')">' +
+      '<div class="product-img-wrap" style="flex-shrink:0;">' +
+        imgHtml +
+        '<div class="product-price-tag">ZiG ' + parseFloat(l.price || 0).toLocaleString() + '</div>' +
+      '</div>' +
+      '<div class="product-info" style="flex:1;display:flex;flex-direction:column;">' +
+        '<div class="product-name">' + FCZ.esc(l.name) + '</div>' +
+        '<div class="product-seller-loc">' +
+          (l.sellerName ? '<i class="ic" data-ic="user"></i> ' + FCZ.esc(l.sellerName) + FCZ_BADGE.forUid(l.sellerId) : '') +
+          (l.address ? ' <span style="color:var(--border-dark)">·</span> <i class="ic" data-ic="map-pin"></i> ' + l.address : '') +
+        '</div>' +
+        '<div class="card-action-layer">' +
+          '<button class="btn btn-cart" onclick="event.preventDefault(); event.stopPropagation(); addToCartFarmer({id:\'' + l.id + '\',name:\'' + l.name.replace(/'/g, "\\'") + '\',price:' + parseFloat(l.price || 0) + ',unit:\'' + (l.unit || '').replace(/'/g, "\\'") + '\',category:\'' + (l.category || 'other') + '\',sellerName:\'' + (l.sellerName || '').replace(/'/g, "\\'") + '\',sellerId:\'' + l.sellerId + '\',imageUrl:\'' + (l.imageUrl || '') + '\'})"><i class="ic" data-ic="shopping-cart"></i> Add</button>' +
+          (l.whatsapp
+            ? '<button class="btn btn-msg" onclick="event.preventDefault(); event.stopPropagation(); openWAFarmer(\'' + l.whatsapp + '\',\'' + encodeURIComponent(l.name) + '\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/></svg> Chat</button>'
+            : '<button class="btn btn-msg" onclick="event.preventDefault(); event.stopPropagation(); msgSeller(\'' + l.sellerId + '\')"><i class="ic" data-ic="message-circle"></i> Msg</button>'
+          ) +
+        '</div>' +
+      '</div>' +
+    '</a>';
+  }).join('');
+}
+
+window.addToCartFarmer = (listing) => {
+  const ex = cart.find(i => i.id === listing.id);
+  if (ex) ex.qty++; else cart.push({ ...listing, qty: 1, price: parseFloat(listing.price || 0) });
+  saveCart(); updateBadge();
+  // Trigger bounce animation
+  const btn = event.target.closest('.btn-cart');
+  if (btn) { btn.classList.add('bounce'); setTimeout(() => btn.classList.remove('bounce'), 400); }
+  FCZ.showToast(listing.name + ' added to cart', 'success');
+};
+
+window.openWAFarmer = (num, productName) => {
+  const msg = 'Hi, I\'m interested in your ' + decodeURIComponent(productName) + ' on FarmConnectZW';
+  window.open('https://wa.me/263' + num.replace(/^0/, '').replace(/\D/g, '') + '?text=' + encodeURIComponent(msg), '_blank');
+};
+
+window.msgSeller = (id) => { window.location.href = 'messages.html?to=' + id; };
+
+// ── Product detail modal ──────────────────────────────────────────────────────
+window.openProduct = (id) => {
+  const l = allListings.find(x => x.id === id);
+  if (!l) return;
+  currentListing = l;
+
+  const img   = document.getElementById('pm-img');
+  const emoji = document.getElementById('pm-emoji');
+  if (l.imageUrl) { img.src = l.imageUrl; img.style.display = 'block'; emoji.style.display = 'none'; }
+  else            { img.style.display = 'none'; emoji.style.display = 'block'; emoji.innerHTML = CAT_ICON[l.category] || '<i class="ic" data-ic="package"></i>'; }
+
+  document.getElementById('pm-title').textContent = l.name;
+  document.getElementById('pm-body').innerHTML =
+    '<p><span class="badge badge-neutral">' + (l.category || '—') + '</span></p>' +
+    '<p style="margin-top:10px;font-family:var(--font-head);font-size:1.5rem;font-weight:800;color:var(--green-dark);">ZiG ' + parseFloat(l.price || 0).toLocaleString() +
+      ' <span style="font-size:.85rem;font-weight:400;color:var(--text-3);">' + FCZ.esc(l.unit || '') + '</span></p>' +
+    (l.quantity ? '<p class="text-sm text-gray">Available: ' + l.quantity + '</p>' : '') +
+    '<p class="text-sm" style="margin-top:8px;"><i class="ic" data-ic="user"></i> <strong>' + FCZ.esc(l.sellerName || 'Farmer') + '</strong>' + FCZ_BADGE.forUid(l.sellerId) + (l.sellerDistrict ? ' · ' + l.sellerDistrict : '') + '</p>' +
+    (l.address    ? '<p class="text-sm text-gray"><i class="ic" data-ic="map-pin"></i> ' + FCZ.esc(l.address) + '</p>' : '') +
+    (l.description ? '<p class="text-sm" style="margin-top:8px;">' + FCZ.esc(l.description) + '</p>' : '');
+
+  const waBtn = document.getElementById('pm-wa');
+  if (l.whatsapp) { 
+    waBtn.style.display = 'flex'; 
+    waBtn.onclick = () => openWAFarmer(l.whatsapp, l.name); 
+  } else waBtn.style.display = 'none';
+
+  document.getElementById('pm-cart').onclick = () => {
+    addToCart({ id: l.id, name: l.name, price: parseFloat(l.price || 0), unit: l.unit || '', category: l.category || 'other', sellerName: l.sellerName || '', sellerId: l.sellerId, imageUrl: l.imageUrl || '', qty: 1 });
+    const btn = document.getElementById('pm-cart');
+    btn.classList.add('bounce');
+    setTimeout(() => btn.classList.remove('bounce'), 400);
+    setTimeout(() => FCZ.closeModal('product-modal'), 300);
+  };
+  document.getElementById('pm-msg').onclick = () => { window.location.href = 'messages.html?to=' + l.sellerId; };
+
+  FCZ.openModal('product-modal');
+};
+
+// ── Checkout ──────────────────────────────────────────────────────────────────
+document.getElementById('checkout-btn').onclick = () => {
+  if (!cart.length) { FCZ.showToast('Cart is empty', 'warning'); return; }
+  const delivery = document.getElementById('delivery-select');
+  const fee   = delivery.value ? parseInt(delivery.options[delivery.selectedIndex].dataset.fee || 0) : 0;
+  const total = cartTotal() + fee;
+  document.getElementById('checkout-summary').innerHTML =
+    '<div style="background:var(--surface-2);border-radius:var(--radius);padding:14px;">' +
+    cart.map(i => '<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.9rem;"><span>' + FCZ.esc(i.name) + ' ×' + (i.qty || 1) + '</span><span>ZiG ' + (parseFloat(i.price || 0) * (i.qty || 1)).toLocaleString() + '</span></div>').join('') +
+    (fee ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.9rem;"><span>Delivery</span><span>ZiG ' + fee + '</span></div>' : '') +
+    '<hr style="border:none;border-top:1px solid var(--border);margin:8px 0;">' +
+    '<div style="display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem;"><span>Total</span><span>ZiG ' + total.toLocaleString() + '</span></div>' +
+    '</div>';
+  FCZ.openModal('checkout-modal');
+};
+
+document.getElementById('pay-method').addEventListener('change', function() {
+  const notes = { ecocash:'You will receive an EcoCash prompt on your phone.', onemoney:'You will receive a OneMoney prompt.', innbucks:'You will receive an InnBucks prompt.', cash:'Pay on collection or delivery. Seller will contact you.' };
+  document.getElementById('pay-note').textContent = notes[this.value] || '';
+});
+
+document.getElementById('pay-btn').onclick = async () => {
+  const phone  = document.getElementById('pay-phone').value.trim();
+  const method = document.getElementById('pay-method').value;
+  if (!phone && method !== 'cash') { FCZ.showToast('Enter your phone number', 'warning'); return; }
+  const btn = document.getElementById('pay-btn');
+  btn.textContent = 'Processing…'; btn.disabled = true;
+  try {
+    const user     = FCZ.getCurrentUser();
+
+    // Each seller gets their own order (and their own tracking code), so a seller only ever sees and
+    // updates the items that are theirs. Checked BEFORE any payment is started.
+    const bySeller = new Map();
+    for (const i of cart) {
+      const sid = i.sellerId || i.supplierId;
+      if (!sid) { FCZ.showToast('"' + i.name + '" is missing its seller. Remove it from the cart and add it again.', 'error', 6000); return; }
+      if (sid === user.uid) { FCZ.showToast('You cannot order your own listing: "' + i.name + '".', 'warning', 6000); return; }
+      if (!bySeller.has(sid)) bySeller.set(sid, []);
+      bySeller.get(sid).push(i);
+    }
+
+    const token    = await user.getIdToken();
+    const delivery = document.getElementById('delivery-select');
+    const fee      = delivery.value ? parseInt(delivery.options[delivery.selectedIndex].dataset.fee || 0) : 0;
+    const total    = cartTotal() + fee;
+    const res      = await fetch(FCZ.API_URL + '/api/payment/initiate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ phone, method, amount: total, items: cart })
+    });
+    const data = await res.json();
+    if (data.success) {
+      const batch      = FCZ.DB.batch();
+      const placedIds  = [];
+      const isDelivery = !!delivery.value;
+      const companyName = isDelivery ? delivery.options[delivery.selectedIndex].textContent.split(' — ')[0] : '';
+      let first = true;
+      bySeller.forEach((items, sellerId) => {
+        const ref      = FCZ.DB.collection('orders').doc();
+        const subtotal = items.reduce((n, i) => n + parseFloat(i.price || 0) * (i.qty || 1), 0);
+        const orderFee = first ? fee : 0;            // one delivery fee for the whole purchase, kept on the first order
+        batch.set(ref, {
+          buyerId: user.uid, buyerName: user.displayName || user.email,
+          sellerId, supplierId: sellerId, sellerName: items[0].sellerName || '',
+          items: items.map(i => ({ id: i.id, name: i.name, price: parseFloat(i.price || 0), unit: i.unit || '', category: i.category || 'other', qty: i.qty || 1, imageUrl: i.imageUrl || '', sellerId, sellerName: i.sellerName || '' })),
+          subtotal, deliveryFee: orderFee, total: subtotal + orderFee, method, phone,
+          status: method === 'cash' ? 'pending_collection' : 'payment_initiated',   // payment state (server sets 'paid')
+          reference: data.reference || null,
+          trackingCode: FCZ_ORDERS.genCode(),
+          fulfilmentStatus: 'placed',                                               // tracking state (seller moves it on)
+          statusTimes: { placed: firebase.firestore.FieldValue.serverTimestamp() },
+          deliveryMethod: isDelivery ? 'delivery' : 'collection',
+          deliveryCompanyId: isDelivery ? delivery.value : null,
+          deliveryCompanyName: companyName,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        placedIds.push(ref.id);
+        first = false;
+      });
+      try {
+        await batch.commit();
+      } catch (e) {
+        // Payment was already started, so tell the buyer exactly what to quote if they need help
+        FCZ.showToast('Your payment started but the order could not be saved (' + e.message + '). Quote reference ' + (data.reference || 'n/a') + ' to support. Your cart has been kept.', 'error', 12000);
+        return;
+      }
+      cart = []; saveCart(); updateBadge(); closeCart();
+      FCZ.closeModal('checkout-modal');
+      FCZ.showToast(method === 'cash' ? 'Order placed! Track it in the Orders tab.' : 'Payment initiated! Check your phone. Track your order in the Orders tab.', 'success', 6000);
+      // Tell each seller (server decides who is told, from the order itself)
+      placedIds.forEach(id => fetch(FCZ.API_URL + '/api/notify/order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ orderId: id })
+      }).catch(() => {}));
+      // Jump straight to the Orders tab with the new order(s) highlighted
+      window.highlightOrderIds = placedIds;
+      showTab('orders');
+    } else {
+      FCZ.showToast('Payment failed: ' + (data.error || 'Unknown error'), 'error');
+    }
+  } catch(e) {
+    FCZ.showToast('Error: ' + e.message, 'error');
+  } finally {
+    btn.textContent = 'Pay Now'; btn.disabled = false;
+  }
+};
+
+// ── Main init ─────────────────────────────────────────────────────────────────
+(async () => {
+  const { DB, requireAuth, loadProfile, getRole, getCurrentUser, showToast, initOfflineBanner } = FCZ;
+
+  initOfflineBanner();
+  const ok = await requireAuth();
+  if (!ok) return;
+
+  await loadProfile();
+  renderNavbar(getRole());
+  updateBadge();
+
+  const user = getCurrentUser();
+
+  // ── Who gets a badge ──────────────────────────────────────────────────────
+  // Decided by account id + the role/verified fields on the user doc. Only an administrator can change those
+  // (firestore.rules), so a badge cannot be claimed by typing a name. See js/badge.js.
+  try { await FCZ_BADGE.load(DB); } catch (e) { console.warn('Could not load badges:', e); }
+
+  // ── Load listings ─────────────────────────────────────────────────────────
+  async function loadListings() {
+    try {
+      const snap = await DB.collection('listings').where('active', '==', true).limit(80).get();
+      allListings = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      applyFilters();
+    } catch(e) {
+      document.getElementById('products-grid').innerHTML =
+        '<p class="text-gray" style="grid-column:1/-1;padding:20px;">Could not load products.</p>';
+    }
+  }
+  loadListings();
+
+  // ── Sell button ───────────────────────────────────────────────────────────
+  document.getElementById('sell-btn').onclick = () => FCZ.openModal('sell-modal');
+  if (new URLSearchParams(location.search).get('sell') === '1') FCZ.openModal('sell-modal');
+
+  // ── Direct image upload for sell modal ───────────────────────────────────
+  // Uploads immediately on file select — post listing just uses sellImageUrl directly.
+  window.clearSellImage = () => {
+    sellImageUrl = '';
+    document.getElementById('s-image').value         = '';
+    document.getElementById('img-preview').src        = '';
+    document.getElementById('img-preview-wrap').style.display = 'none';
+    document.getElementById('upload-placeholder').style.display = 'block';
+  };
+
+  document.getElementById('s-image').addEventListener('change', async function () {
+    const file = this.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Image must be under 2MB', 'warning');
+      this.value = '';
+      return;
+    }
+
+    // Show local preview instantly
+    const reader = new FileReader();
+    reader.onload = e => {
+      document.getElementById('img-preview').src = e.target.result;
+      document.getElementById('img-preview-wrap').style.display = 'block';
+    };
+    reader.readAsDataURL(file);
+
+    // Upload immediately
+    document.getElementById('upload-placeholder').style.display = 'none';
+    document.getElementById('upload-progress').classList.add('show');
+    sellImageUrl = '';
+
+    try {
+      const token = await user.getIdToken();
+      const form  = new FormData();
+      form.append('media',   file);
+      //form.append('folder', 'listings');
+      //form.append('bucket', 'media-bucket');
+      const res  = await fetch(FCZ.API_URL + '/api/upload', {
+        method:  'POST',
+        headers: { 'Authorization': 'Bearer ' + token },
+        body:    form
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Upload failed');
+      sellImageUrl = data.url;
+      showToast('Image ready', 'success');
+    } catch(e) {
+      showToast('Image upload failed: ' + e.message, 'error');
+      sellImageUrl = '';
+      document.getElementById('img-preview-wrap').style.display  = 'none';
+      document.getElementById('upload-placeholder').style.display = 'block';
+    } finally {
+      document.getElementById('upload-progress').classList.remove('show');
+    }
+  });
+
+  // ── Post listing ──────────────────────────────────────────────────────────
+  document.getElementById('post-listing-btn').onclick = async () => {
+    const profile  = FCZ.getUserProfile();
+    const name     = document.getElementById('s-name').value.trim();
+    const price    = parseFloat(document.getElementById('s-price').value);
+    const unit     = document.getElementById('s-unit').value.trim();
+    const qty      = document.getElementById('s-qty').value.trim();
+    const desc     = document.getElementById('s-desc').value.trim();
+    const whatsapp = document.getElementById('s-whatsapp').value.trim();
+    const category = document.getElementById('s-category').value;
+    const address  = document.getElementById('s-address').value.trim();
+
+    if (!name || isNaN(price) || price <= 0 || !unit) {
+      showToast('Name, price and unit are required', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('post-listing-btn');
+    btn.textContent = 'Posting…'; btn.disabled = true;
+
+    try {
+      await DB.collection('listings').add({
+        name, price, unit, quantity: qty, description: desc,
+        category, whatsapp, address,
+        imageUrl:       sellImageUrl,   // already uploaded (or '' if none)
+        sellerId:       user.uid,
+        sellerName:     profile?.name || user.displayName || 'Farmer',
+        sellerDistrict: profile?.district || '',
+        active:         true,
+        createdAt:      firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      showToast('Product listed!', 'success');
+      FCZ.closeModal('sell-modal');
+
+      // Reset form
+      ['s-name','s-price','s-unit','s-qty','s-desc','s-whatsapp','s-address'].forEach(id => {
+        document.getElementById(id).value = '';
+      });
+      clearSellImage();
+      loadListings();
+    } catch(e) {
+      showToast('Failed: ' + e.message, 'error');
+    } finally {
+      btn.textContent = 'Post Listing'; btn.disabled = false;
+    }
+  };
+
+  // ── My listings ───────────────────────────────────────────────────────────
+  window.loadMyListings = async () => {
+    const list = document.getElementById('my-listings-list');
+    try {
+      const snap   = await DB.collection('listings').where('sellerId', '==', user.uid).get();
+      if (snap.empty) {
+        list.innerHTML = '<div class="empty-state"><div class="icon"><i class="ic" data-ic="clipboard-list"></i></div><p>No listings yet</p></div>';
+        return;
+      }
+      const sorted = snap.docs.slice().sort((a, b) => (b.data().createdAt?.seconds || 0) - (a.data().createdAt?.seconds || 0));
+      list.innerHTML = sorted.map(d => {
+        const l     = d.data();
+        const thumb = l.imageUrl
+          ? '<img src="' + FCZ.esc(l.imageUrl) + '" style="width:100%;height:100%;object-fit:cover;" alt="">'
+          : (CAT_ICON[l.category] || '<i class="ic" data-ic="package"></i>');
+        return '<div class="my-listing-item">' +
+          '<div class="my-listing-img">' + thumb + '</div>' +
+          '<div style="flex:1;">' +
+            '<strong>' + FCZ.esc(l.name) + '</strong>' +
+            '<p class="text-sm text-gray">ZiG ' + Number(l.price).toLocaleString() + ' ' + FCZ.esc(l.unit || '') + (l.address ? ' · <i class="ic" data-ic="map-pin"></i> ' + l.address : '') + '</p>' +
+            '<span class="badge ' + (l.active ? 'badge-success' : 'badge-neutral') + '">' + (l.active ? 'Active' : 'Inactive') + '</span>' +
+          '</div>' +
+          '<button class="btn btn-sm btn-danger" onclick="deactivate(\'' + d.id + '\')">Remove</button>' +
+        '</div>';
+      }).join('');
+    } catch(e) { list.innerHTML = '<p class="text-gray">Could not load listings.</p>'; }
+  };
+
+  window.deactivate = async (id) => {
+    if (!confirm('Remove this listing?')) return;
+    await DB.collection('listings').doc(id).update({ active: false });
+    showToast('Listing removed', 'success');
+    loadMyListings(); loadListings();
+  };
+
+  // ── Suppliers directory ───────────────────────────────────────────────────
+  window.loadSuppliers = async () => {
+    const list = document.getElementById('suppliers-list');
+    try {
+      const snap = await DB.collection('suppliers').limit(30).get();
+      if (snap.empty) { list.innerHTML = '<p class="text-gray">No suppliers listed yet.</p>'; return; }
+      list.innerHTML = snap.docs.map(d => {
+        const s = d.data();
+        return '<div class="supplier-card">' +
+          '<div class="sup-avatar">' + (s.name || 'S')[0].toUpperCase() + '</div>' +
+          '<div style="flex:1;"><strong>' + FCZ.esc(s.name || 'Supplier') + '</strong>' +
+          '<p class="text-sm text-gray">' + (s.category || '') + (s.location ? ' · <i class="ic" data-ic="map-pin"></i> ' + s.location : '') + '</p>' +
+          (s.description ? '<p class="text-sm" style="margin-top:3px;">' + FCZ.esc(s.description) + '</p>' : '') + '</div>' +
+          (s.phone ? '<a href="tel:' + FCZ.esc(s.phone) + '" class="btn btn-sm btn-outline"><i class="ic" data-ic="phone"></i> Call</a>' : '') +
+        '</div>';
+      }).join('');
+    } catch(e) { list.innerHTML = '<p class="text-gray">Could not load suppliers.</p>'; }
+  };
+
+  // ── Orders & tracking ─────────────────────────────────────────────────────
+  // Buyers see their purchases; sellers (farmers selling a listing, or suppliers) also see the orders that
+  // came in for them and move them along. Access is enforced by Firestore rules, not by this page.
+  let ordersCache = [];
+  const tsMs = t => (t && t.toMillis) ? t.toMillis() : Date.now();   // null = write still pending, treat as "now"
+  const fmtWhen = t => { const d = new Date(tsMs(t)); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
+  const money = n => 'ZiG ' + Number(n || 0).toLocaleString();
+
+  function trackerHtml(o) {
+    const cur = FCZ_ORDERS.current(o);
+    const times = o.statusTimes || {};
+    if (cur === 'cancelled') {
+      return '<div class="track-cancelled"><i class="ic" data-ic="x"></i> Cancelled' + (times.cancelled ? ' · ' + fmtWhen(times.cancelled) : '') + '</div>';
+    }
+    const steps = FCZ_ORDERS.flow(o);
+    const idx = steps.indexOf(cur);
+    return '<div class="track">' + steps.map((s, i) => {
+      const cls = i < idx ? 'done' : (i === idx ? 'now' : '');
+      const m = FCZ_ORDERS.META[s];
+      const dot = i < idx ? '<i class="ic" data-ic="check"></i>' : '<i class="ic" data-ic="' + m.icon + '"></i>';
+      return '<div class="track-step ' + cls + '"><div class="track-dot">' + dot + '</div>' +
+        '<div class="track-label">' + m.label + '</div>' +
+        '<div class="track-time">' + (times[s] ? fmtWhen(times[s]) : '') + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function orderCardHtml(o, role) {
+    const cur   = FCZ_ORDERS.current(o);
+    const meta  = FCZ_ORDERS.META[cur];
+    const code  = o.trackingCode || ('#' + o.id.slice(-8).toUpperCase());
+    const items = (o.items || []).map(i =>
+      '<div><span>' + FCZ.esc(i.name) + ' ×' + (i.qty || 1) + '</span><span>' + money(parseFloat(i.price || 0) * (i.qty || 1)) + '</span></div>').join('');
+    const fee = o.deliveryFee ? '<div><span>Delivery' + (o.deliveryCompanyName ? ' (' + FCZ.esc(o.deliveryCompanyName) + ')' : '') + '</span><span>' + money(o.deliveryFee) + '</span></div>' : '';
+
+    const who = role === 'buyer'
+      ? '<p class="order-note"><i class="ic" data-ic="store"></i> Seller: <strong>' + FCZ.esc(o.sellerName || 'Seller') + '</strong>' + FCZ_BADGE.forUid(o.sellerId) + ' · <a href="messages.html?to=' + encodeURIComponent(o.sellerId || '') + '">Message</a></p>'
+      : '<p class="order-note"><i class="ic" data-ic="phone"></i> Buyer: <strong>' + FCZ.esc(o.buyerName || 'Buyer') + '</strong>' + FCZ_BADGE.forUid(o.buyerId) + '' +
+        (o.phone ? ' · <a href="tel:' + FCZ.esc(o.phone) + '">' + FCZ.esc(o.phone) + '</a>' : '') +
+        ' · <a href="messages.html?to=' + encodeURIComponent(o.buyerId || '') + '">Message</a></p>';
+
+    const how = '<p class="order-note"><i class="ic" data-ic="' + (FCZ_ORDERS.isCollection(o) ? 'map-pin' : 'truck') + '"></i> ' +
+      (FCZ_ORDERS.isCollection(o) ? 'Self-collect' : 'Delivery') + ' · Pay by ' + FCZ.esc(o.method === 'cash' ? 'cash' : (o.method || 'n/a')) + '</p>';
+
+    let actions = '', warn = '';
+    if (role === 'seller' && !FCZ_ORDERS.isFinished(o)) {
+      const nxt = FCZ_ORDERS.next(o);
+      if (nxt) actions += '<button class="btn btn-sm btn-primary" onclick="advanceOrder(\'' + FCZ.attrJs(o.id) + '\',\'' + nxt + '\',this)">' + FCZ_ORDERS.actionLabel(nxt) + '</button>';
+      if (FCZ_ORDERS.canCancel(o)) actions += '<button class="btn btn-sm btn-danger" onclick="advanceOrder(\'' + FCZ.attrJs(o.id) + '\',\'cancelled\',this)">Cancel Order</button>';
+      if (o.method !== 'cash' && o.status !== 'paid') warn = '<div class="order-warn"><i class="ic" data-ic="triangle-alert"></i> Payment not confirmed yet. Check you have been paid before you dispatch.</div>';
+    }
+
+    return '<div class="order-card' + ((window.highlightOrderIds || []).includes(o.id) ? ' highlight' : '') + '" id="order-' + FCZ.esc(o.id) + '" data-code="' + FCZ.esc(o.trackingCode || '') + '">' +
+      '<div class="order-card-head"><div><div class="order-code">' + FCZ.esc(code) + '</div>' +
+        '<div class="text-sm text-gray">' + fmtWhen(o.createdAt) + '</div></div>' +
+        '<span class="badge ' + meta.badge + '">' + meta.label + '</span></div>' +
+      trackerHtml(o) +
+      '<p class="order-note">' + (role === 'buyer' ? meta.buyer : meta.seller) + '</p>' +
+      '<div class="order-lines">' + items + fee + '<div class="order-line-total"><span>Total</span><span>' + money(o.total) + '</span></div></div>' +
+      who + how + warn +
+      (actions ? '<div class="order-actions">' + actions + '</div>' : '') +
+    '</div>';
+  }
+
+  function renderOrders() {
+    const list = document.getElementById('orders-list');
+    const q = FCZ_ORDERS.normaliseCode(document.getElementById('order-code-search').value);
+    const raw = document.getElementById('order-code-search').value.trim();
+    const match = o => !raw || (o.trackingCode || '').includes(q) || (o.trackingCode || '').includes(raw.toUpperCase());
+    const mine     = ordersCache.filter(o => o.buyerId === user.uid && match(o));
+    const received = ordersCache.filter(o => o.sellerId === user.uid && o.buyerId !== user.uid && match(o));
+    if (!mine.length && !received.length) {
+      list.innerHTML = '<div class="empty-state"><div class="icon"><i class="ic" data-ic="package"></i></div><p>' +
+        (raw ? 'No order matches that code.' : 'No orders yet. When you buy something it appears here so you can track it.') + '</p></div>';
+      return;
+    }
+    list.innerHTML =
+      (received.length ? '<div class="order-section-title"><i class="ic" data-ic="clipboard-list"></i> Orders received (' + received.length + ')</div>' + received.map(o => orderCardHtml(o, 'seller')).join('') : '') +
+      (mine.length ? '<div class="order-section-title"><i class="ic" data-ic="shopping-bag"></i> My purchases (' + mine.length + ')</div>' + mine.map(o => orderCardHtml(o, 'buyer')).join('') : '');
+    const hl = document.querySelector('.order-card.highlight');
+    if (hl) hl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.highlightOrderIds = [];   // highlight once
+  }
+
+  function updateOrdersBadge() {
+    // Count what needs attention: sellers = orders not finished; buyers = purchases not finished
+    const n = ordersCache.filter(o => !FCZ_ORDERS.isFinished(o)).length;
+    const el = document.getElementById('orders-tab-count');
+    el.textContent = n; el.classList.toggle('hidden', n === 0);
+  }
+
+  window.loadOrders = async () => {
+    const list = document.getElementById('orders-list');
+    try {
+      // Two simple equality queries (no composite index needed), merged and sorted here
+      const [b, s] = await Promise.all([
+        DB.collection('orders').where('buyerId',  '==', user.uid).get(),
+        DB.collection('orders').where('sellerId', '==', user.uid).get()
+      ]);
+      const byId = new Map();
+      [...b.docs, ...s.docs].forEach(d => byId.set(d.id, { id: d.id, ...d.data() }));
+      ordersCache = [...byId.values()].sort((x, y) => tsMs(y.createdAt) - tsMs(x.createdAt));
+      updateOrdersBadge();
+      renderOrders();
+    } catch (e) {
+      console.error('loadOrders:', e);
+      list.innerHTML = '<p class="text-gray">Could not load your orders. Check your connection and try again.</p>';
+    }
+  };
+  document.getElementById('order-code-search').addEventListener('input', renderOrders);
+
+  // Seller moves an order one step. The rules reject skipped/backwards steps and back-dated times.
+  window.advanceOrder = async (id, to, btn) => {
+    if (to === 'cancelled' && !confirm('Cancel this order? The buyer will be told and this cannot be undone.')) return;
+    if (btn) btn.disabled = true;
+    try {
+      await DB.collection('orders').doc(id).update({
+        fulfilmentStatus: to,
+        ['statusTimes.' + to]: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      showToast('Order marked ' + FCZ_ORDERS.META[to].label, 'success');
+      user.getIdToken().then(t => fetch(FCZ.API_URL + '/api/notify/order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t },
+        body: JSON.stringify({ orderId: id })
+      })).catch(() => {});
+      loadOrders();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      showToast(e.code === 'permission-denied' ? 'That step is not allowed for this order (it may have already changed). Refreshing…' : 'Could not update: ' + e.message, 'error', 6000);
+      loadOrders();
+    }
+  };
+
+  // Open on the Orders tab when linked from a payment return or a notification (?tab=orders)
+  if (new URLSearchParams(location.search).get('tab') === 'orders') showTab('orders');
+  else loadOrders();   // quiet load so the tab's counter is right
+
+  // ── Delivery ──────────────────────────────────────────────────────────────
+  window.loadDelivery = async () => {
+    const list   = document.getElementById('delivery-list');
+    const select = document.getElementById('delivery-select');
+    while (select.options.length > 1) select.remove(1);
+    try {
+      const snap = await DB.collection('deliveryCompanies').limit(20).get();
+      if (snap.empty) { list.innerHTML = '<p class="text-gray">No delivery companies yet. Register yours below!</p>'; return; }
+      snap.docs.forEach(d => {
+        const c   = d.data();
+        const opt = document.createElement('option');
+        opt.value       = d.id;
+        opt.textContent = (c.name || 'Company') + ' — from ZiG ' + (c.startingRate || '?');
+        opt.dataset.fee = c.startingRate || 0;
+        select.appendChild(opt);
+      });
+      list.innerHTML = snap.docs.map(d => {
+        const c = d.data();
+        return '<div class="delivery-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+            '<div><strong>' + FCZ.esc(c.name || 'Company') + '</strong>' +
+            '<p class="text-sm text-gray" style="margin-top:2px;"><i class="ic" data-ic="map-pin"></i> ' + (c.areas || '—') + '</p>' +
+            (c.description ? '<p class="text-sm" style="margin-top:4px;">' + FCZ.esc(c.description) + '</p>' : '') + '</div>' +
+            '<div style="font-weight:700;color:var(--green-dark);font-size:1.05rem;">ZiG ' + (c.startingRate || '?') + '</div>' +
+          '</div>' +
+          (c.phone ? '<a href="tel:' + FCZ.esc(c.phone) + '" class="btn btn-sm btn-outline" style="margin-top:10px;"><i class="ic" data-ic="phone"></i> ' + FCZ.esc(c.phone) + '</a>' : '') +
+        '</div>';
+      }).join('');
+    } catch(e) { list.innerHTML = '<p class="text-gray">Could not load delivery companies.</p>'; }
+  };
+  loadDelivery();
+
+  document.getElementById('register-delivery-btn').onclick = async () => {
+    const name  = document.getElementById('del-name').value.trim();
+    const phone = document.getElementById('del-phone').value.trim();
+    if (!name || !phone) { showToast('Name and phone required', 'warning'); return; }
+    const btn = document.getElementById('register-delivery-btn');
+    btn.textContent = 'Registering…'; btn.disabled = true;
+    try {
+      await DB.collection('deliveryCompanies').add({
+        name, phone,
+        areas:        document.getElementById('del-areas').value.trim(),
+        startingRate: parseFloat(document.getElementById('del-rate').value) || 0,
+        description:  document.getElementById('del-desc').value.trim(),
+        registeredBy: user.uid,
+        createdAt:    firebase.firestore.FieldValue.serverTimestamp()
+      });
+      showToast('Registered!', 'success');
+      ['del-name','del-phone','del-areas','del-rate','del-desc'].forEach(id => { document.getElementById(id).value = ''; });
+      loadDelivery();
+    } catch(e) { showToast('Failed: ' + e.message, 'error'); }
+    finally    { btn.textContent = 'Register Company'; btn.disabled = false; }
+  };
+
+})();
+</script>
+</body>
+</html>

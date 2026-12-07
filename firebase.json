@@ -1,0 +1,56 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "site": "farmconnectzw",
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "firestore.rules",
+      "server.js",
+      "package.json",
+      "package-lock.json",
+      ".env",
+      ".env.example",
+      "functions/**",
+      "scripts/**",
+      "lib/**",
+      "node_modules/**",
+      "**/.*",
+      "firestore.indexes.json",
+      "**/*.md",
+      "twa-config.json",
+      "firebase-service-account.json",
+      "**/*service-account*.json",
+      "**/*.backup.json"
+    ],
+    "rewrites": [
+      {
+        "source": "/",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "**/*.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "max-age=3600"
+          }
+        ]
+      },
+      {
+        "source": "**/*.css",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "max-age=3600"
+          }
+        ]
+      }
+    ]
+  }
+}
