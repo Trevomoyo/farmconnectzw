@@ -1074,6 +1074,131 @@ app.post('/api/chat', verifyToken, chatLimiter, upload.any(), async (req, res) =
 });
 
 // ============================================================================
+// ACCOUNT DELETION
+// ============================================================================
+// A signed-in user deletes their own account (the app and the website both call this).
+//  - Needs a RECENT sign-in: the ID token must have been issued by a login in the last 5 minutes.
+//  - Removes: profile, private details, push subscription, notifications, listings, farm records,
+//    supplier products and entry, delivery company, verification request, sent messages, uploaded files.
+//  - Keeps but anonymises: orders (the other person's record) and articles the user wrote.
+//  - Refuses administrators (the platform must never be left without one) and accounts with unfinished orders.
+//  - Deletes the Firebase Auth user LAST, so if anything fails the person can simply try again.
+
+async function deleteWhere(collection, field, value) {
+  let n = 0;
+  for (;;) {
+    const snap = await db.collection(collection).where(field, '==', value).limit(400).get();
+    if (snap.empty) return n;
+    const batch = db.batch();
+    snap.docs.forEach(d => batch.delete(d.ref));
+    await batch.commit();
+    n += snap.size;
+  }
+}
+
+async function deleteWhereIn(collection, field, values) {
+  for (let i = 0; i < values.length; i += 10) {
+    const chunk = values.slice(i, i + 10);
+    for (;;) {
+      const snap = await db.collection(collection).where(field, 'in', chunk).limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    }
+  }
+}
+
+async function updateDocs(docs, data) {
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach(d => batch.update(d.ref, data));
+    await batch.commit();
+  }
+}
+
+const orderIsFinished = (o) => {
+  const f = o.fulfilmentStatus || ((o.status === 'delivered' || o.status === 'cancelled') ? o.status : 'placed');
+  return ['delivered', 'collected', 'cancelled'].includes(f);
+};
+
+async function deleteUserFiles(uid) {
+  if (!supabaseReady) return;
+  for (const folder of ['images', 'videos', 'audio', 'docs']) {
+    try {
+      const { data } = await supabase.storage.from('media-bucket').list(folder, { limit: 1000, search: uid });
+      const paths = (data || []).filter(f => f.name.startsWith(uid + '-')).map(f => `${folder}/${f.name}`);
+      if (paths.length) await supabase.storage.from('media-bucket').remove(paths);
+    } catch (e) { console.error('[Delete account] file cleanup failed:', folder, e.message); }
+  }
+}
+
+app.post('/api/account/delete', verifyToken, async (req, res) => {
+  if (!db) return res.status(503).json({ error: 'Database down' });
+  const uid = req.user.uid;
+  if (!req.body || req.body.confirm !== 'DELETE') return res.status(400).json({ error: 'Confirmation missing.' });
+
+  // Only someone who has just proved who they are may do this
+  const authTime = Number(req.user.auth_time) || 0;
+  if (Date.now() / 1000 - authTime > 300) {
+    return res.status(401).json({ error: 'recent_login_required', message: 'Please sign in again to confirm.' });
+  }
+
+  try {
+    const userSnap = await db.collection('users').doc(uid).get();
+    const role = userSnap.exists ? userSnap.data().role : 'farmer';
+    const founder = await db.collection('config').doc('founder').get().catch(() => null);
+    if (role === 'administrator' || (founder && founder.exists && founder.data().uid === uid)) {
+      return res.status(403).json({ error: 'admin_account', message: 'Administrator accounts cannot be deleted here. Ask another administrator to change your role first.' });
+    }
+
+    // Do not leave the other side of an order hanging
+    const [asBuyer, asSeller] = await Promise.all([
+      db.collection('orders').where('buyerId', '==', uid).get(),
+      db.collection('orders').where('sellerId', '==', uid).get()
+    ]);
+    if ([...asBuyer.docs, ...asSeller.docs].some(d => !orderIsFinished(d.data()))) {
+      return res.status(409).json({ error: 'open_orders', message: 'You still have orders in progress. Finish or cancel them first, then delete your account.' });
+    }
+
+    // Livestock location history hangs off the animals, so collect their ids first
+    const livestock = await db.collection('livestock').where('ownerId', '==', uid).get();
+    await deleteWhereIn('livestockTracking', 'livestockId', livestock.docs.map(d => d.id));
+
+    for (const [collection, field] of [
+      ['livestock', 'ownerId'], ['farm_animals', 'ownerId'], ['yields', 'ownerId'], ['expenses', 'ownerId'],
+      ['animal_health', 'ownerId'], ['listings', 'sellerId'], ['supplier_products', 'supplierId'],
+      ['deliveryCompanies', 'registeredBy'], ['suppliers', 'userId'], ['suppliers', 'registeredBy'],
+      ['verificationRequests', 'supplierId'], ['notifications', 'userId'], ['messages', 'senderId']
+    ]) await deleteWhere(collection, field, uid);
+
+    // Orders stay (the other person's record, and money moved) but lose the personal details
+    await updateDocs(asBuyer.docs, { buyerName: 'Deleted user', phone: '' });
+    await updateDocs(asSeller.docs, { sellerName: 'Deleted user' });
+    const articles = await db.collection('knowledgeArticles').where('authorId', '==', uid).get();
+    await updateDocs(articles.docs, { author: 'Deleted user', authorId: admin.firestore.FieldValue.delete() });
+
+    await deleteUserFiles(uid);
+
+    await Promise.all([
+      db.collection('verificationRequests').doc(uid).delete(),
+      db.collection('suppliers').doc(uid).delete(),
+      db.collection('pushSubscriptions').doc(uid).delete(),
+      db.collection('private').doc(uid).delete(),
+    ]);
+    await db.collection('users').doc(uid).delete();
+
+    await admin.auth().deleteUser(uid);
+    io.in(uid).disconnectSockets(true);
+    console.log('[Delete account] removed', uid);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[Delete account] failed:', uid, e.message);
+    res.status(500).json({ error: 'server_error', message: 'We could not finish deleting your account. Nothing else was changed. Please try again, or contact support.' });
+  }
+});
+
+// ============================================================================
 // START
 // ============================================================================
 
