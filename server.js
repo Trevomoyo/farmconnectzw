@@ -1199,6 +1199,155 @@ app.post('/api/account/delete', verifyToken, async (req, res) => {
 });
 
 // ============================================================================
+// ADMIN ANALYTICS
+// ============================================================================
+// GET /api/admin/analytics?days=7|30|90   (administrators only)
+// One place computes the numbers, so the website and the app always agree. The result is cached for
+// 5 minutes per period (add &refresh=1 to bypass), which also keeps Firestore reads low.
+const _analyticsCache = {};
+const ZW_OFFSET_MS = 2 * 3600000;                                   // Zimbabwe is UTC+2
+const zwDay = (ms) => new Date(ms + ZW_OFFSET_MS).toISOString().slice(0, 10);
+
+function tsMillis(v) {
+  if (!v) return 0;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  return Number(v) || 0;
+}
+
+app.get('/api/admin/analytics', verifyToken, requireAdmin, async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  const hit = _analyticsCache[days];
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000 && !req.query.refresh) return res.json(hit.data);
+
+  try {
+    const now = Date.now();
+    const dayMs = 24 * 3600000;
+    // Start of today in Zimbabwe time, then back (days - 1) days: the chart covers today and the days before it
+    const todayStart = Date.parse(zwDay(now) + 'T00:00:00Z') - ZW_OFFSET_MS;
+    const start = todayStart - (days - 1) * dayMs;
+    const prevStart = start - days * dayMs;
+
+    const [usersSnap, ordersSnap, listingsSnap, supplierProdSnap, livestockSnap, alertsSnap, allOrdersCount] = await Promise.all([
+      db.collection('users').select('role', 'district', 'createdAt', 'verified').get(),
+      db.collection('orders').where('createdAt', '>=', admin.firestore.Timestamp.fromMillis(prevStart)).get(),
+      db.collection('listings').select('category', 'active').get(),
+      db.collection('supplier_products').select('status').get(),
+      db.collection('livestock').select('count').get(),
+      db.collection('alerts').where('active', '==', true).select().get(),
+      db.collection('orders').count().get().then(s => s.data().count).catch(() => null)
+    ]);
+
+    // ── users ──
+    const roles = { farmer: 0, extension_officer: 0, supplier: 0, administrator: 0 };
+    const byDistrict = {};
+    let verified = 0, newUsers = 0, prevNewUsers = 0;
+    const newUsersByDay = {};
+    usersSnap.forEach(d => {
+      const u = d.data();
+      if (roles[u.role] !== undefined) roles[u.role]++;
+      if (u.verified === true) verified++;
+      const dist = (u.district || '').trim();
+      if (dist) byDistrict[dist] = (byDistrict[dist] || 0) + 1;
+      const t = tsMillis(u.createdAt);
+      if (t >= start) { newUsers++; const k = zwDay(t); newUsersByDay[k] = (newUsersByDay[k] || 0) + 1; }
+      else if (t >= prevStart) prevNewUsers++;
+    });
+
+    // ── orders ──
+    const counted = (o) => !(o.fulfilmentStatus === 'cancelled' || o.status === 'payment_failed' || o.status === 'cancelled');
+    const byStatus = {}, byMethod = {};
+    const ordersByDay = {}, gmvByDay = {};
+    const sellers = {}, products = {};
+    const buyers = new Set(), sellerSet = new Set();
+    let orders = 0, gmv = 0, prevOrders = 0, prevGmv = 0, cancelled = 0;
+    ordersSnap.forEach(d => {
+      const o = d.data();
+      const t = tsMillis(o.createdAt);
+      const total = Number(o.total) || 0;
+      if (t >= start) {
+        orders++;
+        const f = o.fulfilmentStatus || ((o.status === 'delivered' || o.status === 'cancelled') ? o.status : 'placed');
+        byStatus[f] = (byStatus[f] || 0) + 1;
+        if (f === 'cancelled') cancelled++;
+        byMethod[o.method || 'other'] = (byMethod[o.method || 'other'] || 0) + 1;
+        const k = zwDay(t);
+        ordersByDay[k] = (ordersByDay[k] || 0) + 1;
+        if (counted(o)) {
+          gmv += total;
+          gmvByDay[k] = (gmvByDay[k] || 0) + total;
+          const sid = o.sellerId || 'unknown';
+          const s = sellers[sid] || (sellers[sid] = { id: sid, name: o.sellerName || 'Seller', orders: 0, gmv: 0 });
+          s.orders++; s.gmv += total;
+          (o.items || []).forEach(i => {
+            const key = String(i.name || 'Item');
+            const p = products[key] || (products[key] = { name: key, qty: 0, revenue: 0 });
+            p.qty += Number(i.qty) || 1;
+            p.revenue += (Number(i.price) || 0) * (Number(i.qty) || 1);
+          });
+        }
+        if (o.buyerId) buyers.add(o.buyerId);
+        if (o.sellerId) sellerSet.add(o.sellerId);
+      } else if (t >= prevStart) {
+        prevOrders++;
+        if (counted(o)) prevGmv += total;
+      }
+    });
+
+    // ── listings ──
+    const byCategory = {};
+    let listingsActive = 0;
+    listingsSnap.forEach(d => {
+      const l = d.data();
+      if (l.active !== false) { listingsActive++; byCategory[l.category || 'other'] = (byCategory[l.category || 'other'] || 0) + 1; }
+    });
+
+    // ── day-by-day series (zero filled) ──
+    const labels = [], sNew = [], sOrders = [], sGmv = [];
+    for (let i = 0; i < days; i++) {
+      const k = zwDay(start + i * dayMs + 3600000);
+      labels.push(k);
+      sNew.push(newUsersByDay[k] || 0);
+      sOrders.push(ordersByDay[k] || 0);
+      sGmv.push(Math.round((gmvByDay[k] || 0) * 100) / 100);
+    }
+
+    const top = (obj, key, n) => Object.values(obj).sort((a, b) => b[key] - a[key]).slice(0, n);
+    const data = {
+      generatedAt: new Date().toISOString(),
+      days,
+      totals: {
+        users: usersSnap.size, farmers: roles.farmer, officers: roles.extension_officer, suppliers: roles.supplier,
+        admins: roles.administrator, verified,
+        listingsActive, listingsTotal: listingsSnap.size,
+        supplierProducts: supplierProdSnap.size,
+        livestockHeads: livestockSnap.docs.reduce((n, d) => n + (Number(d.data().count) || 1), 0),
+        activeAlerts: alertsSnap.size,
+        ordersAllTime: allOrdersCount
+      },
+      period: {
+        newUsers, orders, gmv: Math.round(gmv * 100) / 100,
+        avgOrder: orders - cancelled > 0 ? Math.round((gmv / (orders - cancelled)) * 100) / 100 : 0,
+        activeBuyers: buyers.size, activeSellers: sellerSet.size,
+        cancelledRate: orders ? Math.round((cancelled / orders) * 1000) / 10 : 0
+      },
+      previous: { newUsers: prevNewUsers, orders: prevOrders, gmv: Math.round(prevGmv * 100) / 100 },
+      series: { labels, newUsers: sNew, orders: sOrders, gmv: sGmv },
+      ordersByStatus: byStatus,
+      paymentMethods: byMethod,
+      usersByDistrict: Object.entries(byDistrict).map(([district, count]) => ({ district, count })).sort((a, b) => b.count - a.count).slice(0, 8),
+      listingsByCategory: Object.entries(byCategory).map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count),
+      topSellers: top(sellers, 'gmv', 5),
+      topProducts: top(products, 'revenue', 5)
+    };
+    _analyticsCache[days] = { at: Date.now(), data };
+    res.json(data);
+  } catch (e) {
+    console.error('[Analytics] failed:', e.message);
+    res.status(500).json({ error: 'Could not build the analytics: ' + e.message });
+  }
+});
+
+// ============================================================================
 // START
 // ============================================================================
 
